@@ -1,31 +1,7 @@
-use std::io;
+use thiserror::Error;
 
-#[derive(thiserror::Error, Debug)]
+#[derive(Error, Debug)]
 pub enum Error {
-    #[error("I/O error")]
-    Io,
-    #[error("Preprocessing error")]
-    Preprocessing,
-    #[error("Conditional error")]
-    Conditional,
-    #[error("Regex error")]
-    Regex,
-    #[error("Variable error")]
-    Variable,
-    #[error("Reference error")]
-    Reference,
-    #[error("Include error")]
-    Include,
-    #[error("Stream error")]
-    Stream,
-    #[error("Catalog error")]
-    Catalog,
-    #[error("Parsing error")]
-    Parsing,
-}
-
-impl From<io::Error> for crate::Error {
-    fn from(_: io::Error) -> Self {
-        Error::Io
-    }
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
 }

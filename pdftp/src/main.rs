@@ -1,10 +1,6 @@
 use anyhow::Result;
 use clap::Parser;
-use pdftp_lib::Processor;
 use std::error::Error;
-use std::fs::File;
-use std::io;
-use std::io::BufWriter;
 
 #[derive(Parser, Debug)]
 pub struct Args {
@@ -33,15 +29,19 @@ where
 fn main() -> Result<()> {
     let args = Args::parse();
     match args.output_filename {
-        Some(output_filename) => {
+        Some(_output_filename) => {
+            /*
             let output = BufWriter::new(File::create(output_filename)?);
             let mut processor = Processor::new(&args.input_filename, output, args.variable);
             processor.execute()?;
+            */
         }
         _ => {
+/*
             let output = BufWriter::new(io::stdout());
             let mut processor = Processor::new(&args.input_filename, output, args.variable);
             processor.execute()?;
+ */
         }
     };
     Ok(())
