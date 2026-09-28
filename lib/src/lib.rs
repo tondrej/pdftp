@@ -1,11 +1,12 @@
 use std::fs::File;
+use std::io;
 use std::io::{BufReader, Read};
 use char_reader::CharReader;
 use crate::error::Error;
 
 pub mod error;
 
-struct Processor<R: Read> {
+pub struct Processor<R: Read> {
     reader: CharReader<R>,
     offset: usize,
     line: usize,
@@ -24,20 +25,44 @@ impl<R: Read> Processor<R> {
         }
     }
 
+    pub fn skip_while(&mut self, f: impl Fn(&char) -> bool) -> Result<Option<char>, Error> {
+        let mut result: Option<char>;
+        loop {
+            result = self.next_char()?;
+            match result {
+                Some(c) => {
+                    if !f(&c) {
+                        break;
+                    }
+                }
+                None => break,
+            }
+        }
+        Ok(result)
+    }
+
     fn process_char(&mut self, c: char) -> Result<Option<char>, Error> {
         match c {
+            '\\' => {
+                self.offset += 1;
+                return Ok(self.reader.next_char()?);
+            }
             '\n' => {
                 self.offset += 1;
                 self.line += 1;
                 self.column = 0;
+                return Ok(self.reader.next_char()?);
             },
             '\r' => {
                 match self.reader.peek_char()? {
                     Some('\n') => {
-                        self.offset += 1;
-                        self.reader.next_char()?;
+                        self.offset += 2;
+                        self.line += 1;
+                        self.column = 0;
+                        return Ok(self.reader.next_char()?);
                     },
-                    _ => {},
+                    Some(_) => {},
+                    None => return Err(Error::Io(io::Error::from(io::ErrorKind::UnexpectedEof))),
                 }
                 self.offset += 1;
                 self.line += 1;
@@ -48,7 +73,7 @@ impl<R: Read> Processor<R> {
                 self.column += 1;
             },
         }
-        self.next_char()
+        Ok(Some(c))
     }
 
     fn next_char(&mut self) -> Result<Option<char>, Error> {
@@ -58,8 +83,15 @@ impl<R: Read> Processor<R> {
         }
     }
 
-    fn dummy(&mut self) -> Result<(), Error> {
-        while let Some(c) = self.next_char()? {
+    pub fn dummy(&mut self) -> Result<(), Error> {
+        loop {
+            match self.next_char()? {
+                Some('{') => {
+
+                },
+                Some(c) => {},
+                None => break,
+            }
         }
         Ok(())
     }
@@ -69,7 +101,7 @@ pub fn dummy(input_file_name: &str) -> Result<String, Error> {
     let mut reader = BufReader::new(File::open(input_file_name)?);
     let mut reader = CharReader::new(reader);
     let mut processor = Processor::new(reader);
-    let _ = processor.dummy();
+    processor.dummy()?;
     println!("offset {:?}, line {:?}, column {:?}", processor.offset, processor.line, processor.column);
     Ok(input_file_name.to_string())
 }
