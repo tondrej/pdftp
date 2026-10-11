@@ -8,7 +8,6 @@ use std::io::{BufReader, Read};
 
 pub struct Processor<R: Read> {
     reader: CharReader<R>,
-    pub(crate) directive: String,
     pub(crate) state: StateEnum,
     pub source_files: Vec<SourceFile>,
 }
@@ -17,7 +16,6 @@ impl<R: Read> Processor<R> {
     pub fn new(reader: CharReader<R>, path: &str) -> Self {
         Self {
             reader,
-            directive: String::with_capacity(20),
             state: StateEnum::new(),
             source_files: vec![SourceFile::new(path)],
         }
@@ -90,6 +88,11 @@ impl<R: Read> Processor<R> {
                 Directive::Trailer => {}
                 Directive::Var { .. } => {}
                 Directive::XRef => {}
+                Directive::Else => {}
+                Directive::If => {}
+                Directive::IncludeRaw { .. } => {}
+                Directive::StartXRefObj { .. } => {}
+                Directive::TrailerSize => {}
             }
             self.state = state.end_directive();
         }

@@ -1,12 +1,17 @@
 #[derive(Clone)]
 pub enum Directive {
+    Else,
     Header,
+    If,
     Include { path: String },
+    IncludeRaw { path: String },
     Object { alias: String },
     Reference { alias: String },
     StartXRef,
+    StartXRefObj { obj_num: usize, gen_num: usize },
     StreamLen,
     Trailer,
+    TrailerSize,
     Var { name: String },
     XRef,
 }
