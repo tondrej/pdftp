@@ -1,0 +1,27 @@
+use anyhow::Result;
+use clap::Parser;
+use std::error::Error;
+
+#[derive(Parser, Debug)]
+pub struct Args {
+    #[arg(short, long)]
+    pub input_filename: String,
+    #[arg(short, long)]
+    pub output_filename: Option<String>,
+    #[arg(short, long, value_name = "KEY=VALUE", value_parser = parse_key_val::<String, String>)]
+    pub variable: Option<Vec<(String, String)>>,
+}
+
+/// Parse a single key-value pair
+fn parse_key_val<T, U>(s: &str) -> Result<(T, U), Box<dyn Error + Send + Sync + 'static>>
+where
+    T: std::str::FromStr,
+    T::Err: Error + Send + Sync + 'static,
+    U: std::str::FromStr,
+    U::Err: Error + Send + Sync + 'static,
+{
+    let pos = s
+        .find('=')
+        .ok_or_else(|| format!("invalid KEY=value: no `=` found in `{s}`"))?;
+    Ok((s[..pos].parse()?, s[pos + 1..].parse()?))
+}
