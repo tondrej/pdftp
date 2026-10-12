@@ -64,7 +64,7 @@ impl State<NormalState> {
                 '{' if processor.next_char_is('{')? => {
                     Ok(self.begin_directive())
                 }
-                _ => Ok(StateEnum::Normal(self.clone())),
+                _ => Ok(StateEnum::new()),
             },
             None => Ok(self.finished()),
         }
@@ -98,9 +98,7 @@ impl State<EscapedState> {
     }
 
     pub fn end_escape(self) -> StateEnum {
-        StateEnum::Normal(State {
-            _state: PhantomData,
-        })
+        StateEnum::new()
     }
 }
 
