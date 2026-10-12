@@ -1,32 +1,42 @@
+use std::fmt::{Display, Formatter};
 use crate::directive::Directive;
 use crate::error::Error;
 use crate::processor::Processor;
 use std::io::Read;
 use std::marker::PhantomData;
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct NormalState;
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct EscapedState;
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct DirectiveState;
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct FinishedState;
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct State<S> {
     _state: PhantomData<S>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum StateEnum {
     Normal(State<NormalState>),
     Escaped(State<EscapedState>),
-    Directive {
-        state: State<DirectiveState>,
-        data: String,
-    },
+    Directive(State<DirectiveState>),
     Finished(State<FinishedState>),
+}
+
+impl Display for StateEnum {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", match self {
+            StateEnum::Normal(_) => "Normal",
+            StateEnum::Escaped(_) => "Escaped",
+            StateEnum::Directive(_) => "Directive",
+            StateEnum::Finished(_) => "Finished",
+        })?;
+        Ok(())
+    }
 }
 
 impl StateEnum {
@@ -40,7 +50,7 @@ impl StateEnum {
         match self {
             StateEnum::Normal(state) => state.advance(processor),
             StateEnum::Escaped(state) => state.advance(processor),
-            StateEnum::Directive { state, data: _ } => state.advance(processor),
+            StateEnum::Directive(state) => state.advance(processor),
             StateEnum::Finished(state) => state.advance(processor),
         }
     }
@@ -51,7 +61,9 @@ impl State<NormalState> {
         match processor.next_char()? {
             Some(c) => match c {
                 '\\' => Ok(self.begin_escaped()),
-                '{' if processor.next_char_is('{')? => Ok(self.begin_directive()),
+                '{' if processor.next_char_is('{')? => {
+                    Ok(self.begin_directive())
+                }
                 _ => Ok(StateEnum::Normal(self.clone())),
             },
             None => Ok(self.finished()),
@@ -65,12 +77,9 @@ impl State<NormalState> {
     }
 
     pub fn begin_directive(self) -> StateEnum {
-        StateEnum::Directive {
-            state: State {
-                _state: PhantomData,
-            },
-            data: String::with_capacity(20),
-        }
+        StateEnum::Directive(State {
+            _state: PhantomData,
+        })
     }
 
     pub fn finished(self) -> StateEnum {
@@ -99,51 +108,22 @@ impl State<DirectiveState> {
     pub fn advance<R: Read>(self, processor: &mut Processor<R>) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some('}') if processor.next_char_is('}')? => {
-                if let StateEnum::Directive { state: _, ref data } = processor.state
-                    && let Some(directive) = Directive::from_string(data.as_str())
+                if let Some(directive) = Directive::from_string(processor.state_data.as_str())
                 {
                     processor.process_directive(directive)?;
                 }
                 Ok(self.end_directive())
             }
-            Some(c) => {
-                if let StateEnum::Directive {
-                    state: _,
-                    ref data,
-                } = processor.state
-                {
-                    Ok(StateEnum::Directive {
-                        state: self.clone(),
-                        data: {
-                            let mut data = data.clone();
-                            data.push(c);
-                            data
-                        }
-                    })
-                } else {
-                    Err(Error::InvalidDirective(
-                        if let StateEnum::Directive { state: _, ref data } = processor.state {
-                            data.clone()
-                        } else {
-                            String::new()
-                        },
-                    ))
-                }
+            Some(c) if c != '\n' && c != '\r' => {
+                processor.state_data.push(c);
+                Ok(StateEnum::Directive(State{_state: PhantomData}))
             }
-            None => Err(Error::InvalidDirective(
-                if let StateEnum::Directive { state: _, ref data } = processor.state {
-                    data.clone()
-                } else {
-                    String::new()
-                },
-            )),
+            _ => Err(Error::InvalidDirective(processor.state_data.clone())),
         }
     }
 
     pub fn end_directive(&self) -> StateEnum {
-        StateEnum::Normal(State {
-            _state: PhantomData,
-        })
+        StateEnum::new()
     }
 }
 
