@@ -1,3 +1,4 @@
+#[derive(Debug, Clone)]
 pub struct SourceFile {
     pub path: String,
     pub offset: usize,

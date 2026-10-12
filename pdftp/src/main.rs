@@ -1,3 +1,5 @@
+use std::io;
+use std::io::BufWriter;
 use anyhow::Result;
 use clap::Parser;
 use pdftp_lib::processor::Processor;
@@ -25,7 +27,7 @@ fn main() -> Result<()> {
         }
     };
 
-    let mut processor = Processor::create(&args.input_filename)?;
+    let mut processor = Processor::create(&args.input_filename, BufWriter::new(io::stdout()))?;
     processor.process_all()?;
     for source_file in processor.source_files {
         println!(
@@ -33,5 +35,6 @@ fn main() -> Result<()> {
             source_file.offset, source_file.line, source_file.column
         );
     }
+    println!("dst offset {:?}", processor.dst_offset);
     Ok(())
 }

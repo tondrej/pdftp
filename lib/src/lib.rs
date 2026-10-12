@@ -6,11 +6,13 @@ mod state;
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+    use std::io::BufWriter;
     use crate::processor::Processor;
 
     #[test]
     fn it_works() {
-        let mut processor = Processor::create("../data/example01/example01.in").unwrap();
+        let mut processor = Processor::create("../data/example01/example01.in", BufWriter::new(io::stdout())).unwrap();
         processor.process_all().unwrap();
     }
 }

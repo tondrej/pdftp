@@ -1,16 +1,17 @@
 use thiserror::Error;
+use crate::source_file::SourceFile;
 use crate::state::{StateEnum};
 
 #[derive(Error, Debug)]
 pub enum Error {
     #[error(transparent)]
     Io(#[from] std::io::Error),
-    #[error("Unexpected end of file")]
-    EOF,
+    #[error("{source_file:?} Unexpected end of file")]
+    EOF { source_file: SourceFile },
     #[error("Processing finished already")]
     Finished,
-    #[error("Invalid state: {0}")]
-    InvalidState(StateEnum),
-    #[error("Invalid directive: {0}")]
-    InvalidDirective(String),
+    #[error("{source_file:?} Invalid state: {state:?}")]
+    InvalidState { source_file: SourceFile, state: StateEnum },
+    #[error("{source_file:?} Invalid directive: {directive:?}")]
+    InvalidDirective { source_file: SourceFile, directive: String },
 }
