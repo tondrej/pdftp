@@ -12,7 +12,7 @@ mod tests {
 
     #[test]
     fn it_works() {
-        let mut processor = Processor::create("../data/example01/example01.in", BufWriter::new(io::stdout())).unwrap();
+        let mut processor = Processor::new("../data/example01/example01.in", BufWriter::new(io::stdout())).unwrap();
         processor.process_all().unwrap();
     }
 }
