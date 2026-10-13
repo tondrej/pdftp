@@ -4,7 +4,7 @@ use crate::source_file::SourceFile;
 use crate::state::StateEnum;
 use char_reader::CharReader;
 use std::fs::File;
-use std::io::{BufReader, Read, Write};
+use std::io::{BufReader, Write};
 
 pub const HEADER: &[u8] = b"%PDF-1.7\n%\xa0\xf2\xa4\xf4";
 
@@ -13,27 +13,41 @@ enum Pass {
     WriteOutput,
 }
 
-pub struct Processor<R: Read, W: Write> {
-    reader: CharReader<R>,
+pub struct Processor<W: Write> {
+    reader: CharReader<BufReader<File>>,
     writer: W,
     pass: Pass,
     pub(crate) state_data: String,
     pub(crate) state: StateEnum,
-    pub source_files: Vec<SourceFile>,
+    pub source_file: SourceFile,
     pub dst_offset: usize,
 }
 
-impl<R: Read, W: Write> Processor<R, W> {
-    pub fn new(reader: CharReader<R>, path: &str, writer: W) -> Self {
-        Self {
+impl<W: Write> Processor<W> {
+    pub fn new(path: &str, writer: W) -> Result<Self, Error> {
+        let reader = CharReader::new(BufReader::new(File::open(path)?));
+        Ok(Self {
             reader,
             writer,
             pass: Pass::ReadInput,
             state: StateEnum::new(),
             state_data: String::with_capacity(255),
-            source_files: vec![SourceFile::new(path)],
+            source_file: SourceFile::new(path),
             dst_offset: 0,
-        }
+        })
+    }
+
+    pub fn from(other: &Self, writer: W) -> Result<Self, Error> {
+        let reader = CharReader::new(BufReader::new(File::open(other.source_file.path.as_str())?));
+        Ok(Self {
+            reader,
+            writer,
+            pass: Pass::WriteOutput,
+            state: StateEnum::new(),
+            state_data: String::with_capacity(other.state_data.capacity()),
+            source_file: other.source_file.clone(),
+            dst_offset: 0,
+        })
     }
 
     pub fn peek_char(&mut self) -> Result<Option<char>, Error> {
@@ -50,13 +64,10 @@ impl<R: Read, W: Write> Processor<R, W> {
     pub fn next_char(&mut self) -> Result<Option<char>, Error> {
         match self.reader.next_char()? {
             Some(c) => {
-                self.inc_offsets(c.len_utf8());
+                self.inc_offset(c.len_utf8());
                 match c {
                     '\n' => self.next_line(),
-                    '\r' if self.peek_char_is('\n')? => {
-                        self.reader.next_char()?;
-                        self.next_line();
-                    }
+                    '\r' if self.next_char_is('\n')? => self.next_line(),
                     _ => self.inc_column(),
                 }
                 Ok(Some(c))
@@ -74,21 +85,14 @@ impl<R: Read, W: Write> Processor<R, W> {
     }
 
     pub fn next_line(&mut self) {
-        if let Some(source_file) = self.source_files.last_mut() {
-            source_file.next_line();
-        }
+        self.source_file.next_line();
     }
 
     pub fn inc_column(&mut self) {
-        if let Some(source_file) = self.source_files.last_mut() {
-            source_file.column += 1;
-        }
+        self.source_file.column += 1;
     }
 
-    pub fn inc_offsets(&mut self, offset: usize) {
-        if let Some(source_file) = self.source_files.last_mut() {
-            source_file.offset += offset;
-        }
+    pub fn inc_offset(&mut self, offset: usize) {
         self.dst_offset += offset;
     }
 
@@ -134,12 +138,7 @@ impl<R: Read, W: Write> Processor<R, W> {
             }
         }
 
-        while self.source_files.len() > 1 {
-            self.source_files.remove(1);
-        }
-
-        self.state = StateEnum::new();
-        self.pass = Pass::WriteOutput;
+        self.reset(Pass::WriteOutput)?;
         loop {
             self.state = self.state.clone().advance(self)?;
             if let StateEnum::Finished(_) = self.state {
@@ -149,21 +148,13 @@ impl<R: Read, W: Write> Processor<R, W> {
         Ok(())
     }
 
-    pub fn current_source_file(&self) -> SourceFile {
-        self.source_files.last().unwrap().clone()
-    }
-
-    pub fn current_state_data(&self) -> String {
-        self.state_data.clone()
-    }
-}
-
-impl<W: Write> Processor<BufReader<File>, W> {
-    pub fn create(input_filename: &str, writer: W) -> Result<Processor<BufReader<File>, W>, Error> {
-        Ok(Processor::new(
-            CharReader::new(BufReader::new(File::open(input_filename)?)),
-            input_filename,
-            writer,
-        ))
+    fn reset(&mut self, pass: Pass) -> Result<(), Error> {
+        self.reader = CharReader::new(BufReader::new(File::open(self.source_file.path.as_str())?));
+        self.pass = pass;
+        self.state = StateEnum::new();
+        self.source_file.line = 0;
+        self.source_file.column = 0;
+        self.dst_offset = 0;
+        Ok(())
     }
 }

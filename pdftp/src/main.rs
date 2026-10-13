@@ -27,14 +27,12 @@ fn main() -> Result<()> {
         }
     };
 
-    let mut processor = Processor::create(&args.input_filename, BufWriter::new(io::stdout()))?;
+    let mut processor = Processor::new(&args.input_filename, BufWriter::new(io::stdout()))?;
     processor.process_all()?;
-    for source_file in processor.source_files {
         println!(
-            "offset {:?}, line {:?}, column {:?}",
-            source_file.offset, source_file.line, source_file.column
+            "line {:?}, column {:?}",
+            processor.source_file.line, processor.source_file.column
         );
-    }
     println!("dst offset {:?}", processor.dst_offset);
     Ok(())
 }

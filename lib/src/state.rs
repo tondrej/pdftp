@@ -1,8 +1,8 @@
-use std::fmt::{Display, Formatter};
 use crate::directive::Directive;
 use crate::error::Error;
 use crate::processor::Processor;
-use std::io::{Read, Write};
+use std::fmt::{Display, Formatter};
+use std::io::Write;
 use std::marker::PhantomData;
 
 #[derive(Clone, Debug)]
@@ -46,7 +46,7 @@ impl StateEnum {
         })
     }
 
-    pub fn advance<R: Read, W: Write>(self, processor: &mut Processor<R, W>) -> Result<Self, Error> {
+    pub fn advance<W: Write>(self, processor: &mut Processor<W>) -> Result<Self, Error> {
         match self {
             StateEnum::Normal(state) => state.advance(processor),
             StateEnum::Escaped(state) => state.advance(processor),
@@ -57,7 +57,7 @@ impl StateEnum {
 }
 
 impl State<NormalState> {
-    pub fn advance<R: Read, W: Write>(self, processor: &mut Processor<R, W>) -> Result<StateEnum, Error> {
+    pub fn advance<W: Write>(self, processor: &mut Processor<W>) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some(c) => match c {
                 '\\' => Ok(self.begin_escaped()),
@@ -90,10 +90,10 @@ impl State<NormalState> {
 }
 
 impl State<EscapedState> {
-    pub fn advance<R: Read, W: Write>(self, processor: &mut Processor<R, W>) -> Result<StateEnum, Error> {
+    pub fn advance<W: Write>(self, processor: &mut Processor<W>) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some(_) => Ok(self.end_escape()),
-            None => Err(Error::EOF { source_file: processor.current_source_file() }),
+            None => Err(Error::EOF { source_file: processor.source_file.clone() }),
         }
     }
 
@@ -103,7 +103,7 @@ impl State<EscapedState> {
 }
 
 impl State<DirectiveState> {
-    pub fn advance<R: Read, W: Write>(self, processor: &mut Processor<R, W>) -> Result<StateEnum, Error> {
+    pub fn advance<W: Write>(self, processor: &mut Processor<W>) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some('}') if processor.next_char_is('}')? => {
                 if let Some(directive) = Directive::from_string(processor.state_data.as_str())
@@ -111,14 +111,14 @@ impl State<DirectiveState> {
                     processor.process_directive(directive)?;
                     Ok(self.end_directive())
                 } else {
-                    Err(Error::InvalidDirective { source_file: processor.current_source_file(), directive: processor.current_state_data() })
+                    Err(Error::InvalidDirective { source_file: processor.source_file.clone(), directive: processor.state_data.clone() })
                 }
             }
             Some(c) if c != '\n' && c != '\r' => {
                 processor.state_data.push(c);
                 Ok(StateEnum::Directive(State{_state: PhantomData}))
             }
-            _ => Err(Error::InvalidDirective { source_file: processor.current_source_file(), directive: processor.current_state_data() }),
+            _ => Err(Error::InvalidDirective { source_file: processor.source_file.clone(), directive: processor.state_data.clone() }),
         }
     }
 
@@ -128,7 +128,7 @@ impl State<DirectiveState> {
 }
 
 impl State<FinishedState> {
-    pub fn advance<R: Read, W: Write>(&self, _processor: &mut Processor<R, W>) -> Result<StateEnum, Error> {
+    pub fn advance<W: Write>(&self, _processor: &mut Processor<W>) -> Result<StateEnum, Error> {
         Err(Error::Finished)
     }
 }
