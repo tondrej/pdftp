@@ -1,3 +1,4 @@
+use crate::conditional::Conditional;
 use crate::directive::Directive;
 use crate::error::Error;
 use crate::source_file::SourceFile;
@@ -17,6 +18,7 @@ pub struct Processor<W: Write> {
     reader: CharReader<BufReader<File>>,
     writer: W,
     pass: Pass,
+    conditionals: Vec<Conditional>,
     pub(crate) state_data: String,
     pub(crate) state: StateEnum,
     pub source_file: SourceFile,
@@ -30,6 +32,7 @@ impl<W: Write> Processor<W> {
             reader,
             writer,
             pass: Pass::ReadInput,
+            conditionals: vec![],
             state: StateEnum::new(),
             state_data: String::with_capacity(255),
             source_file: SourceFile::new(path),
@@ -43,6 +46,7 @@ impl<W: Write> Processor<W> {
             reader,
             writer,
             pass: Pass::WriteOutput,
+            conditionals: other.conditionals.clone(),
             state: StateEnum::new(),
             state_data: String::with_capacity(other.state_data.capacity()),
             source_file: other.source_file.clone(),
@@ -99,6 +103,19 @@ impl<W: Write> Processor<W> {
     pub fn process_directive(&mut self, directive: Directive) -> Result<(), Error> {
         if let StateEnum::Directive(state) = &self.state {
             match directive {
+                Directive::Else => {
+                    match self.conditionals.last_mut() {
+                        Some(conditional) => {
+                            conditional.on = false;
+                        },
+                        None => return Err(Error::InvalidDirective { source_file: self.source_file.clone(), directive: self.state_data.clone() })
+                    }
+                }
+                Directive::EndIf => {
+                    if self.conditionals.pop().is_none() {
+                        return Err(Error::InvalidDirective { source_file: self.source_file.clone(), directive: self.state_data.clone() })
+                    }
+                }
                 Directive::Header => {
                     match self.pass {
                         Pass::ReadInput => {
@@ -109,19 +126,20 @@ impl<W: Write> Processor<W> {
                         }
                     }
                 }
+                Directive::If => {
+                    self.conditionals.push(Conditional { name: self.state_data.clone(), on: true });
+                }
                 Directive::Include { .. } => {}
+                Directive::IncludeRaw { .. } => {}
                 Directive::Object { .. } => {}
                 Directive::Reference { .. } => {}
                 Directive::StartXRef => {}
+                Directive::StartXRefObj { .. } => {}
                 Directive::StreamLen => {}
                 Directive::Trailer => {}
+                Directive::TrailerSize => {}
                 Directive::Var { .. } => {}
                 Directive::XRef => {}
-                Directive::Else => {}
-                Directive::If => {}
-                Directive::IncludeRaw { .. } => {}
-                Directive::StartXRefObj { .. } => {}
-                Directive::TrailerSize => {}
             }
             self.state_data.clear();
             self.state = state.end_directive();

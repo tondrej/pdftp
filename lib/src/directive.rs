@@ -1,6 +1,7 @@
 #[derive(Clone)]
 pub enum Directive {
     Else,
+    EndIf,
     Header,
     If,
     Include { path: String },

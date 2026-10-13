@@ -3,6 +3,7 @@ pub mod error;
 pub mod processor;
 mod source_file;
 mod state;
+mod conditional;
 
 #[cfg(test)]
 mod tests {
