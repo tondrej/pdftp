@@ -1,15 +1,17 @@
+use crate::directive::Directive::Else;
+
 #[derive(Clone)]
 pub enum Directive {
     Else,
     EndIf,
     Header,
-    If,
+    If { expression: String },
     Include { path: String },
     IncludeRaw { path: String },
     Object { alias: String },
     Reference { alias: String },
     StartXRef,
-    StartXRefObj { obj_num: usize, gen_num: usize },
+    StartXRefObj { alias: String },
     StreamLen,
     Trailer,
     TrailerSize,
@@ -22,21 +24,33 @@ impl Directive {
         let parts = s.split(' ').collect::<Vec<_>>();
         match parts.len() {
             1 => match parts[0] {
+                "else" => Some(Directive::Else),
+                "endif" => Some(Directive::EndIf),
                 "header" => Some(Directive::Header),
                 "startxref" => Some(Directive::StartXRef),
                 "streamlen" => Some(Directive::StreamLen),
                 "trailer" => Some(Directive::Trailer),
+                "trailersize" => Some(Directive::TrailerSize),
                 "xref" => Some(Directive::XRef),
                 _ => None,
             },
             2 => match parts[0] {
+                "if" => Some(Directive::If {
+                    expression: parts[1].to_string(),
+                }),
                 "include" => Some(Directive::Include {
                     path: parts[1].to_string(),
+                }),
+                "includeraw" => Some(Directive::IncludeRaw {
+                    path: parts[1].to_string()
                 }),
                 "object" => Some(Directive::Object {
                     alias: parts[1].to_string(),
                 }),
                 "ref" => Some(Directive::Reference {
+                    alias: parts[1].to_string(),
+                }),
+                "startxrefobj" => Some(Directive::StartXRefObj {
                     alias: parts[1].to_string(),
                 }),
                 "var" => Some(Directive::Var {

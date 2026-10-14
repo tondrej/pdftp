@@ -1,8 +1,7 @@
-use std::io;
-use std::io::BufWriter;
 use anyhow::Result;
 use clap::Parser;
 use pdftp_lib::processor::Processor;
+use std::io;
 
 mod args;
 use args::Args;
@@ -27,12 +26,13 @@ fn main() -> Result<()> {
         }
     };
 
-    let mut processor = Processor::new(&args.input_filename, BufWriter::new(io::stdout()))?;
-    processor.process_all()?;
-        println!(
-            "line {:?}, column {:?}",
-            processor.source_file.line, processor.source_file.column
-        );
+    let mut processor = Processor::new(&args.input_filename, io::stdout().lock(), args.variable)?;
+    processor.execute()?;
+    println!();
+    println!(
+        "line {:?}, column {:?}",
+        processor.source_file.line, processor.source_file.column
+    );
     println!("dst offset {:?}", processor.dst_offset);
     Ok(())
 }

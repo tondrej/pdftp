@@ -29,12 +29,16 @@ pub enum StateEnum {
 
 impl Display for StateEnum {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", match self {
-            StateEnum::Normal(_) => "Normal",
-            StateEnum::Escaped(_) => "Escaped",
-            StateEnum::Directive(_) => "Directive",
-            StateEnum::Finished(_) => "Finished",
-        })?;
+        write!(
+            f,
+            "{}",
+            match self {
+                StateEnum::Normal(_) => "Normal",
+                StateEnum::Escaped(_) => "Escaped",
+                StateEnum::Directive(_) => "Directive",
+                StateEnum::Finished(_) => "Finished",
+            }
+        )?;
         Ok(())
     }
 }
@@ -61,10 +65,11 @@ impl State<NormalState> {
         match processor.next_char()? {
             Some(c) => match c {
                 '\\' => Ok(self.begin_escaped()),
-                '{' if processor.next_char_is('{')? => {
-                    Ok(self.begin_directive())
+                '{' if processor.next_char_is('{')? => Ok(self.begin_directive()),
+                _ => {
+                    processor.process_char(c)?;
+                    Ok(StateEnum::new())
                 }
-                _ => Ok(StateEnum::new()),
             },
             None => Ok(self.finished()),
         }
@@ -93,7 +98,9 @@ impl State<EscapedState> {
     pub fn advance<W: Write>(self, processor: &mut Processor<W>) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some(_) => Ok(self.end_escape()),
-            None => Err(Error::EOF { source_file: processor.source_file.clone() }),
+            None => Err(Error::EOF {
+                source_file: processor.source_file.clone(),
+            }),
         }
     }
 
@@ -106,19 +113,26 @@ impl State<DirectiveState> {
     pub fn advance<W: Write>(self, processor: &mut Processor<W>) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some('}') if processor.next_char_is('}')? => {
-                if let Some(directive) = Directive::from_string(processor.state_data.as_str())
-                {
+                if let Some(directive) = Directive::from_string(processor.state_data.as_str()) {
                     processor.process_directive(directive)?;
                     Ok(self.end_directive())
                 } else {
-                    Err(Error::InvalidDirective { source_file: processor.source_file.clone(), directive: processor.state_data.clone() })
+                    Err(Error::InvalidDirective {
+                        source_file: processor.source_file.clone(),
+                        directive: processor.state_data.clone(),
+                    })
                 }
             }
             Some(c) if c != '\n' && c != '\r' => {
                 processor.state_data.push(c);
-                Ok(StateEnum::Directive(State{_state: PhantomData}))
+                Ok(StateEnum::Directive(State {
+                    _state: PhantomData,
+                }))
             }
-            _ => Err(Error::InvalidDirective { source_file: processor.source_file.clone(), directive: processor.state_data.clone() }),
+            _ => Err(Error::InvalidDirective {
+                source_file: processor.source_file.clone(),
+                directive: processor.state_data.clone(),
+            }),
         }
     }
 
