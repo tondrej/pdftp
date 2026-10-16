@@ -1,5 +1,3 @@
-use crate::directive::Directive::Else;
-
 #[derive(Clone)]
 pub enum Directive {
     Else,
@@ -42,7 +40,7 @@ impl Directive {
                     path: parts[1].to_string(),
                 }),
                 "includeraw" => Some(Directive::IncludeRaw {
-                    path: parts[1].to_string()
+                    path: parts[1].to_string(),
                 }),
                 "object" => Some(Directive::Object {
                     alias: parts[1].to_string(),

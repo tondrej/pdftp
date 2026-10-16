@@ -64,9 +64,24 @@ impl State<NormalState> {
     pub fn advance<W: Write>(self, processor: &mut Processor<W>) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some(c) => match c {
+                '\n' => {
+                    processor.next_line()?;
+                    processor.process_char(c)?;
+                    Ok(StateEnum::new())
+                }
+                '\r' if processor.next_char_is('\n')? => {
+                    processor.next_line()?;
+                    processor.process_char('\r')?;
+                    processor.process_char('\n')?;
+                    Ok(StateEnum::new())
+                }
                 '\\' => Ok(self.begin_escaped()),
-                '{' if processor.next_char_is('{')? => Ok(self.begin_directive()),
+                '{' if processor.next_char_is('{')? => {
+                    processor.state_offset = processor.offset;
+                    Ok(self.begin_directive())
+                }
                 _ => {
+                    processor.inc_column();
                     processor.process_char(c)?;
                     Ok(StateEnum::new())
                 }
@@ -97,9 +112,12 @@ impl State<NormalState> {
 impl State<EscapedState> {
     pub fn advance<W: Write>(self, processor: &mut Processor<W>) -> Result<StateEnum, Error> {
         match processor.next_char()? {
-            Some(_) => Ok(self.end_escape()),
+            Some(c) => {
+                processor.process_char(c)?;
+                Ok(self.end_escape())
+            }
             None => Err(Error::EOF {
-                source_file: processor.source_file.clone(),
+                source_file: processor.source_file(),
             }),
         }
     }
@@ -118,7 +136,7 @@ impl State<DirectiveState> {
                     Ok(self.end_directive())
                 } else {
                     Err(Error::InvalidDirective {
-                        source_file: processor.source_file.clone(),
+                        source_file: processor.source_file(),
                         directive: processor.state_data.clone(),
                     })
                 }
@@ -130,7 +148,7 @@ impl State<DirectiveState> {
                 }))
             }
             _ => Err(Error::InvalidDirective {
-                source_file: processor.source_file.clone(),
+                source_file: processor.source_file(),
                 directive: processor.state_data.clone(),
             }),
         }

@@ -6,6 +6,8 @@ use thiserror::Error;
 pub enum Error {
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    #[error("No source file")]
+    NoSourceFile,
     #[error("{source_file:?} Unexpected end of file")]
     EOF { source_file: SourceFile },
     #[error("Processing finished already")]
@@ -19,5 +21,20 @@ pub enum Error {
     InvalidDirective {
         source_file: SourceFile,
         directive: String,
+    },
+    #[error("{source_file:?} Invalid reference: {reference:?}")]
+    InvalidReference {
+        source_file: SourceFile,
+        reference: String,
+    },
+    #[error("{source_file:?} Alias not found: {alias:?}")]
+    AliasNotFound {
+        source_file: SourceFile,
+        alias: String,
+    },
+    #[error("{source_file:?} Variable not found: {name:?}")]
+    VariableNotFound {
+        source_file: SourceFile,
+        name: String,
     },
 }

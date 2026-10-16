@@ -1,13 +1,11 @@
 use anyhow::Result;
 use clap::Parser;
 use pdftp_lib::processor::Processor;
-use std::io;
 
 mod args;
 use args::Args;
 
 fn main() -> Result<()> {
-    println!("current directory: {}", std::env::current_dir()?.display());
     let args = Args::parse();
     match args.output_filename {
         Some(_output_filename) => {
@@ -26,13 +24,20 @@ fn main() -> Result<()> {
         }
     };
 
-    let mut processor = Processor::new(&args.input_filename, io::stdout().lock(), args.variable)?;
+    let mut processor = Processor::new(&args.input_filename, std::io::stdout().lock(), args.variable)?;
     processor.execute()?;
-    println!();
-    println!(
+
+    eprintln!();
+    eprintln!(
         "line {:?}, column {:?}",
-        processor.source_file.line, processor.source_file.column
+        processor.source_file().line, processor.source_file().column
     );
-    println!("dst offset {:?}", processor.dst_offset);
+    eprintln!("offset {:?}", processor.offset);
+    let mut objects = processor.objects.values().collect::<Vec<_>>();
+    objects.sort_by(|&obj1, &obj2| obj1.obj_num.cmp(&obj2.obj_num));
+    for obj in objects {
+        eprintln!("{:?}", obj);
+    }
+
     Ok(())
 }

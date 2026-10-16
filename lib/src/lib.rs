@@ -6,6 +6,9 @@ pub mod processor;
 mod source_file;
 mod state;
 
+type ObjNum = usize;
+type GenNum = usize;
+
 #[cfg(test)]
 mod tests {
     use crate::processor::Processor;
