@@ -37,4 +37,6 @@ pub enum Error {
         source_file: SourceFile,
         name: String,
     },
+    #[error("Catalog not found")]
+    CatalogNotFound,
 }

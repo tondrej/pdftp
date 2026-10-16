@@ -93,7 +93,7 @@ impl<W: Write> Processor<W> {
         self.readers.last_mut().unwrap()
     }
 
-    pub fn source_file(&mut self) -> SourceFile {
+    pub fn source_file(&self) -> SourceFile {
         self.source_files.last().unwrap().clone()
     }
 
@@ -141,7 +141,8 @@ impl<W: Write> Processor<W> {
     }
 
     pub fn next_line(&mut self) -> Result<(), Error> {
-        Ok(self.source_file().next_line())
+        self.source_file().next_line();
+        Ok(())
     }
 
     pub fn eval_conditionals(&self) -> bool {
@@ -252,7 +253,6 @@ impl<W: Write> Processor<W> {
                     }
                     self.write_all(buffer)?;
                     self.flush()?;
-                    // self.inc_offset(buffer.len());
                 }
             }
         }
@@ -295,9 +295,7 @@ impl<W: Write> Processor<W> {
                     Some(key) => match self.objects.get(key) {
                         Some(obj) => {
                             self.write_all(
-                                format!("object {0} {1}", obj.obj_num, obj.gen_num)
-                                    .to_string()
-                                    .as_bytes(),
+                                format!("object {0} {1}", obj.obj_num, obj.gen_num).as_bytes(),
                             )?;
                             Ok(())
                         }
@@ -341,15 +339,28 @@ impl<W: Write> Processor<W> {
             Some(ObjHandle::Alias(alias)) => {
                 let next_obj_num = self.get_max_obj_num() + 1;
                 let (obj_num, gen_num) = {
-                    let key = self.aliases.entry(alias.clone()).or_insert((next_obj_num, 0));
+                    let key = self
+                        .aliases
+                        .entry(alias.clone())
+                        .or_insert((next_obj_num, 0));
                     (key.0, key.1)
                 };
-                let _ = self.objects.entry((obj_num, gen_num)).or_insert(Obj::new(obj_num, gen_num, None, Some(alias)));
-                Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).to_string().as_bytes())?)
+                let _ = self.objects.entry((obj_num, gen_num)).or_insert(Obj::new(
+                    obj_num,
+                    gen_num,
+                    None,
+                    Some(alias),
+                ));
+                Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
             }
             Some(ObjHandle::Id(obj_num, gen_num)) => {
-                let _ = self.objects.entry((obj_num, gen_num)).or_insert(Obj::new(obj_num, gen_num, None, Some(reference)));
-                Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).to_string().as_bytes())?)
+                let _ = self.objects.entry((obj_num, gen_num)).or_insert(Obj::new(
+                    obj_num,
+                    gen_num,
+                    None,
+                    Some(reference),
+                ));
+                Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
             }
             None => Err(Error::InvalidReference {
                 source_file: self.source_file(),
@@ -359,31 +370,46 @@ impl<W: Write> Processor<W> {
     }
 
     fn process_startxref_directive(&mut self) -> Result<(), Error> {
-        Ok(())
+        todo!("startxref {:?}", self.source_file())
     }
 
     fn process_startxrefobj_directive(&mut self, alias: String) -> Result<(), Error> {
-        Ok(())
+        todo!("startxrefobj {:?}", self.source_file())
     }
 
     fn process_streamlen_directive(&mut self) -> Result<(), Error> {
-        Ok(())
+        todo!("streamlen, {:?}", self.source_file())
     }
 
     fn process_trailer_directive(&mut self) -> Result<(), Error> {
-        Ok(())
+        match self.aliases.get("catalog") {
+            Some((obj_num, gen_num)) => {
+                self.write_all(
+                    format!(
+                        r"trailer <</Root {0} {1} R /Size {2}>>",
+                        obj_num,
+                        gen_num,
+                        self.get_max_obj_num() + 1
+                    )
+                    .as_bytes(),
+                )?;
+                Ok(())
+            }
+            None => Err(Error::CatalogNotFound),
+        }
     }
 
     fn process_trailersize_directive(&mut self) -> Result<(), Error> {
+        self.write_all(format!("/Size {0}", self.get_max_obj_num() + 1).as_bytes())?;
         Ok(())
     }
 
     fn process_var_directive(&mut self, name: String) -> Result<(), Error> {
         match self.get_variable(&name) {
             Some(value) => {
-                self.write(value.as_bytes())?;
+                self.write_all(value.as_bytes())?;
                 Ok(())
-            },
+            }
             None => Err(Error::VariableNotFound {
                 source_file: self.source_file(),
                 name: name.clone(),
@@ -392,7 +418,7 @@ impl<W: Write> Processor<W> {
     }
 
     fn process_xref_directive(&mut self) -> Result<(), Error> {
-        Ok(())
+        todo!("xref {:?}", self.source_file())
     }
 
     pub fn process_directive(&mut self, directive: Directive) -> Result<(), Error> {
