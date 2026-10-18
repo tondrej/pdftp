@@ -34,6 +34,7 @@ pub struct Processor<W: Write> {
     pub(crate) state: StateEnum,
     source_files: Vec<SourceFile>,
     pub offset: usize,
+    pub xref_offset: usize,
 }
 
 impl<W: Write> Write for Processor<W> {
@@ -86,6 +87,7 @@ impl<W: Write> Processor<W> {
             state_data: String::with_capacity(255),
             source_files: vec![SourceFile::new(path)],
             offset: 0,
+            xref_offset: 0,
         })
     }
 
@@ -142,6 +144,32 @@ impl<W: Write> Processor<W> {
 
     pub fn next_line(&mut self) -> Result<(), Error> {
         self.source_file().next_line();
+        Ok(())
+    }
+
+    pub fn write_xref_table(&mut self) -> Result<(), Error> {
+        if self.objects.is_empty() {
+            return Ok(());
+        }
+
+        self.write_all(b"xref\n")?;
+        let mut objects = self.objects.values().cloned().collect::<Vec<Obj>>();
+        objects.sort_by_key(|obj| obj.obj_num);
+        objects.insert(0, Obj::new(0, 65535, Some(0), None));
+        let sub_sections = objects.chunk_by(|a, b| b.obj_num == a.obj_num + 1);
+        let mut first = true;
+        for sub_section in sub_sections {
+            for sub_item in sub_section {
+                if first {
+                    first = false;
+                    self.write_all(format!("{} {}\n", sub_item.obj_num, sub_section.len()).as_bytes())?;
+                }
+                if let Some(offset) = sub_item.offset {
+                    let kind = if sub_item.obj_num == 0 { 'f' } else { 'n' };
+                    self.write_all(format!("{:010} {:05} {} \n", offset, sub_item.gen_num, kind).as_bytes())?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -358,7 +386,7 @@ impl<W: Write> Processor<W> {
                     obj_num,
                     gen_num,
                     None,
-                    Some(reference),
+                    None,
                 ));
                 Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
             }
@@ -370,15 +398,54 @@ impl<W: Write> Processor<W> {
     }
 
     fn process_startxref_directive(&mut self) -> Result<(), Error> {
-        todo!("startxref {:?}", self.source_file())
+        self.write_all(format!("startxref\n{}\n", self.xref_offset).as_bytes())?;
+        Ok(())
     }
 
-    fn process_startxrefobj_directive(&mut self, alias: String) -> Result<(), Error> {
-        todo!("startxrefobj {:?}", self.source_file())
+    fn process_startxrefobj_directive(&mut self, reference: String) -> Result<(), Error> {
+        match ObjHandle::parse(&reference) {
+            Some(ObjHandle::Alias(alias)) => {
+                let next_obj_num = self.get_max_obj_num() + 1;
+                let (obj_num, gen_num) = {
+                    let key = self
+                        .aliases
+                        .entry(alias.clone())
+                        .or_insert((next_obj_num, 0));
+                    (key.0, key.1)
+                };
+                let obj = self.objects.entry((obj_num, gen_num)).or_insert(Obj::new(
+                    obj_num,
+                    gen_num,
+                    None,
+                    Some(alias),
+                ));
+                match obj.offset {
+                    Some(offset) => Ok(self.write_all(format!("startxref\n{}\n", self.xref_offset).as_bytes())?),
+                    None => Err(Error::AliasNotFound {  source_file: self.source_file(), alias: reference.clone() }),
+                }
+            }
+            Some(ObjHandle::Id(obj_num, gen_num)) => {
+                let obj = self.objects.entry((obj_num, gen_num)).or_insert(Obj::new(
+                    obj_num,
+                    gen_num,
+                    None,
+                    None,
+                ));
+                match obj.offset {
+                    Some(offset) => Ok(self.write_all(format!("startxref\n{}\n", self.xref_offset).as_bytes())?),
+                    None => Err(Error::AliasNotFound {  source_file: self.source_file(), alias: reference.clone() }),
+                }
+            }
+            None => Err(Error::InvalidReference {
+                source_file: self.source_file(),
+                reference: reference.clone(),
+            }),
+        }
     }
 
     fn process_streamlen_directive(&mut self) -> Result<(), Error> {
-        todo!("streamlen, {:?}", self.source_file())
+        /* todo!("streamlen, {:?}", self.source_file()) */
+        Ok(())
     }
 
     fn process_trailer_directive(&mut self) -> Result<(), Error> {
@@ -418,7 +485,8 @@ impl<W: Write> Processor<W> {
     }
 
     fn process_xref_directive(&mut self) -> Result<(), Error> {
-        todo!("xref {:?}", self.source_file())
+        self.xref_offset = self.offset;
+        self.write_xref_table()
     }
 
     pub fn process_directive(&mut self, directive: Directive) -> Result<(), Error> {
