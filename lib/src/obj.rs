@@ -6,6 +6,7 @@ pub struct Obj {
     pub gen_num: GenNum,
     pub offset: Option<usize>,
     pub alias: Option<String>,
+    pub stream_len: Option<usize>,
 }
 
 pub enum ObjHandle {
@@ -24,22 +25,6 @@ impl ObjHandle {
                 Some(ObjHandle::Id(obj_num, gen_num))
             }
             _ => None,
-        }
-    }
-}
-
-impl Obj {
-    pub fn new(
-        obj_num: ObjNum,
-        gen_num: GenNum,
-        offset: Option<usize>,
-        alias: Option<String>,
-    ) -> Self {
-        Self {
-            obj_num,
-            gen_num,
-            offset,
-            alias,
         }
     }
 }
