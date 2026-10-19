@@ -155,18 +155,31 @@ impl<W: Write> Processor<W> {
         self.write_all(b"xref\n")?;
         let mut objects = self.objects.values().cloned().collect::<Vec<Obj>>();
         objects.sort_by_key(|obj| obj.obj_num);
-        objects.insert(0, Obj::new(0, 65535, Some(0), None));
+        objects.insert(
+            0,
+            Obj {
+                obj_num: 0,
+                gen_num: 65535,
+                offset: Some(0),
+                alias: None,
+                stream_len: None,
+            },
+        );
         let sub_sections = objects.chunk_by(|a, b| b.obj_num == a.obj_num + 1);
         let mut first = true;
         for sub_section in sub_sections {
             for sub_item in sub_section {
                 if first {
                     first = false;
-                    self.write_all(format!("{} {}\n", sub_item.obj_num, sub_section.len()).as_bytes())?;
+                    self.write_all(
+                        format!("{} {}\n", sub_item.obj_num, sub_section.len()).as_bytes(),
+                    )?;
                 }
                 if let Some(offset) = sub_item.offset {
                     let kind = if sub_item.obj_num == 0 { 'f' } else { 'n' };
-                    self.write_all(format!("{:010} {:05} {} \n", offset, sub_item.gen_num, kind).as_bytes())?;
+                    self.write_all(
+                        format!("{:010} {:05} {} \n", offset, sub_item.gen_num, kind).as_bytes(),
+                    )?;
                 }
             }
         }
@@ -238,17 +251,17 @@ impl<W: Write> Processor<W> {
         Ok(self.write_all(HEADER)?)
     }
 
-    fn process_if_directive(&mut self, expression: String) -> Result<(), Error> {
+    fn process_if_directive(&mut self, expression: &String) -> Result<(), Error> {
         self.conditionals.push(Conditional {
-            name: expression,
+            name: String::from(expression),
             on: true,
         });
         self.conditionals_result = self.eval_conditionals();
         Ok(())
     }
 
-    fn process_include_directive(&mut self, path: String) -> Result<(), Error> {
-        let path = self.resolve_path(&path)?;
+    fn process_include_directive(&mut self, path: &String) -> Result<(), Error> {
+        let path = self.resolve_path(path)?;
         self.source_files.push(SourceFile::new(&path));
         self.readers
             .push(CharReader::new(BufReader::new(File::open(path)?)));
@@ -265,7 +278,7 @@ impl<W: Write> Processor<W> {
         Ok(())
     }
 
-    fn process_includeraw_directive(&mut self, path: String) -> Result<(), Error> {
+    fn process_includeraw_directive(&mut self, path: &String) -> Result<(), Error> {
         let path = self.resolve_path(&path)?;
         let file = File::open(path)?;
         match self.mode {
@@ -287,8 +300,8 @@ impl<W: Write> Processor<W> {
         Ok(())
     }
 
-    fn process_object_directive(&mut self, alias: String) -> Result<(), Error> {
-        match ObjHandle::parse(&alias) {
+    fn process_object_directive(&mut self, alias: &String) -> Result<(), Error> {
+        match ObjHandle::parse(alias) {
             Some(ObjHandle::Alias(alias)) => match self.mode {
                 Mode::ReadInput => {
                     let (obj_num, gen_num) = match self.aliases.get(&alias) {
@@ -311,6 +324,7 @@ impl<W: Write> Processor<W> {
                             gen_num,
                             offset: Some(self.offset),
                             alias: Some(alias),
+                            stream_len: None,
                         });
                     self.inc_offset(
                         format!("object {0} {1}", obj_num, gen_num)
@@ -352,6 +366,7 @@ impl<W: Write> Processor<W> {
                         gen_num,
                         offset: Some(self.offset),
                         alias: None,
+                        stream_len: None,
                     });
                 Ok(())
             }
@@ -362,8 +377,8 @@ impl<W: Write> Processor<W> {
         }
     }
 
-    pub fn process_ref_directive(&mut self, reference: String) -> Result<(), Error> {
-        match ObjHandle::parse(&reference) {
+    pub fn process_ref_directive(&mut self, reference: &String) -> Result<(), Error> {
+        match ObjHandle::parse(reference) {
             Some(ObjHandle::Alias(alias)) => {
                 let next_obj_num = self.get_max_obj_num() + 1;
                 let (obj_num, gen_num) = {
@@ -373,21 +388,23 @@ impl<W: Write> Processor<W> {
                         .or_insert((next_obj_num, 0));
                     (key.0, key.1)
                 };
-                let _ = self.objects.entry((obj_num, gen_num)).or_insert(Obj::new(
+                let _ = self.objects.entry((obj_num, gen_num)).or_insert(Obj {
                     obj_num,
                     gen_num,
-                    None,
-                    Some(alias),
-                ));
+                    offset: None,
+                    alias: Some(alias),
+                    stream_len: None,
+                });
                 Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
             }
             Some(ObjHandle::Id(obj_num, gen_num)) => {
-                let _ = self.objects.entry((obj_num, gen_num)).or_insert(Obj::new(
+                let _ = self.objects.entry((obj_num, gen_num)).or_insert(Obj {
                     obj_num,
                     gen_num,
-                    None,
-                    None,
-                ));
+                    offset: None,
+                    alias: None,
+                    stream_len: None,
+                });
                 Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
             }
             None => Err(Error::InvalidReference {
@@ -402,8 +419,8 @@ impl<W: Write> Processor<W> {
         Ok(())
     }
 
-    fn process_startxrefobj_directive(&mut self, reference: String) -> Result<(), Error> {
-        match ObjHandle::parse(&reference) {
+    fn process_startxrefobj_directive(&mut self, reference: &String) -> Result<(), Error> {
+        match ObjHandle::parse(reference) {
             Some(ObjHandle::Alias(alias)) => {
                 let next_obj_num = self.get_max_obj_num() + 1;
                 let (obj_num, gen_num) = {
@@ -413,27 +430,39 @@ impl<W: Write> Processor<W> {
                         .or_insert((next_obj_num, 0));
                     (key.0, key.1)
                 };
-                let obj = self.objects.entry((obj_num, gen_num)).or_insert(Obj::new(
+                let obj = self.objects.entry((obj_num, gen_num)).or_insert(Obj {
                     obj_num,
                     gen_num,
-                    None,
-                    Some(alias),
-                ));
+                    offset: None,
+                    alias: Some(alias),
+                    stream_len: None,
+                });
                 match obj.offset {
-                    Some(offset) => Ok(self.write_all(format!("startxref\n{}\n", self.xref_offset).as_bytes())?),
-                    None => Err(Error::AliasNotFound {  source_file: self.source_file(), alias: reference.clone() }),
+                    Some(offset) => {
+                        Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?)
+                    }
+                    None => Err(Error::AliasNotFound {
+                        source_file: self.source_file(),
+                        alias: reference.clone(),
+                    }),
                 }
             }
             Some(ObjHandle::Id(obj_num, gen_num)) => {
-                let obj = self.objects.entry((obj_num, gen_num)).or_insert(Obj::new(
+                let obj = self.objects.entry((obj_num, gen_num)).or_insert(Obj {
                     obj_num,
                     gen_num,
-                    None,
-                    None,
-                ));
+                    offset: None,
+                    alias: None,
+                    stream_len: None,
+                });
                 match obj.offset {
-                    Some(offset) => Ok(self.write_all(format!("startxref\n{}\n", self.xref_offset).as_bytes())?),
-                    None => Err(Error::AliasNotFound {  source_file: self.source_file(), alias: reference.clone() }),
+                    Some(offset) => {
+                        Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?)
+                    }
+                    None => Err(Error::AliasNotFound {
+                        source_file: self.source_file(),
+                        alias: reference.clone(),
+                    }),
                 }
             }
             None => Err(Error::InvalidReference {
@@ -471,8 +500,8 @@ impl<W: Write> Processor<W> {
         Ok(())
     }
 
-    fn process_var_directive(&mut self, name: String) -> Result<(), Error> {
-        match self.get_variable(&name) {
+    fn process_var_directive(&mut self, name: &String) -> Result<(), Error> {
+        match self.get_variable(name) {
             Some(value) => {
                 self.write_all(value.as_bytes())?;
                 Ok(())
@@ -489,7 +518,7 @@ impl<W: Write> Processor<W> {
         self.write_xref_table()
     }
 
-    pub fn process_directive(&mut self, directive: Directive) -> Result<(), Error> {
+    pub fn process_directive(&mut self, directive: &Directive) -> Result<(), Error> {
         if !self.conditionals_result {
             return Ok(());
         }
