@@ -117,7 +117,7 @@ impl State<EscapedState> {
                 Ok(self.end_escape())
             }
             None => Err(Error::EOF {
-                source_file: processor.source_file(),
+                source_file: processor.source_file.clone(),
             }),
         }
     }
@@ -136,7 +136,7 @@ impl State<DirectiveState> {
                     Ok(self.end_directive())
                 } else {
                     Err(Error::InvalidDirective {
-                        source_file: processor.source_file(),
+                        source_file: processor.source_file.clone(),
                         directive: processor.state_data.clone(),
                     })
                 }
@@ -148,7 +148,7 @@ impl State<DirectiveState> {
                 }))
             }
             _ => Err(Error::InvalidDirective {
-                source_file: processor.source_file(),
+                source_file: processor.source_file.clone(),
                 directive: processor.state_data.clone(),
             }),
         }

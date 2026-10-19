@@ -32,7 +32,7 @@ pub struct Processor<W: Write> {
     pub(crate) state_offset: usize,
     pub(crate) state_data: String,
     pub(crate) state: StateEnum,
-    source_files: Vec<SourceFile>,
+    pub source_file: SourceFile,
     pub offset: usize,
     pub xref_offset: usize,
 }
@@ -85,7 +85,7 @@ impl<W: Write> Processor<W> {
             state: StateEnum::new(),
             state_offset: 0,
             state_data: String::with_capacity(255),
-            source_files: vec![SourceFile::new(path)],
+            source_file: SourceFile::new(path),
             offset: 0,
             xref_offset: 0,
         })
@@ -93,10 +93,6 @@ impl<W: Write> Processor<W> {
 
     pub fn reader(&mut self) -> &mut CharReader<BufReader<File>> {
         self.readers.last_mut().unwrap()
-    }
-
-    pub fn source_file(&self) -> SourceFile {
-        self.source_files.last().unwrap().clone()
     }
 
     pub fn resolve_path(&mut self, path: &str) -> Result<String, Error> {
@@ -107,7 +103,7 @@ impl<W: Write> Processor<W> {
 
         // relative to current filename
         let mut path_buf = {
-            let mut path_buf = PathBuf::from(self.source_file().path.as_str());
+            let mut path_buf = PathBuf::from(self.source_file.path.as_str());
             path_buf.pop();
             path_buf
         };
@@ -143,7 +139,7 @@ impl<W: Write> Processor<W> {
     }
 
     pub fn next_line(&mut self) -> Result<(), Error> {
-        self.source_file().next_line();
+        self.source_file.next_line();
         Ok(())
     }
 
@@ -193,7 +189,7 @@ impl<W: Write> Processor<W> {
     }
 
     pub fn inc_column(&mut self) {
-        self.source_files.last_mut().unwrap().column += 1;
+        self.source_file.column += 1;
     }
 
     pub fn process_char(&mut self, c: char) -> Result<(), Error> {
@@ -218,10 +214,9 @@ impl<W: Write> Processor<W> {
     }
 
     fn peek_mut_conditional(&mut self) -> Result<&mut Conditional, Error> {
-        let source_file = self.source_file();
         self.conditionals.last_mut().ok_or({
             Error::InvalidDirective {
-                source_file,
+                source_file: self.source_file.clone(),
                 directive: self.state_data.clone(),
             }
         })
@@ -229,7 +224,7 @@ impl<W: Write> Processor<W> {
 
     fn pop_conditional(&mut self) -> Result<Conditional, Error> {
         self.conditionals.pop().ok_or(Error::InvalidDirective {
-            source_file: self.source_file(),
+            source_file: self.source_file.clone(),
             directive: self.state_data.clone(),
         })
     }
@@ -261,15 +256,21 @@ impl<W: Write> Processor<W> {
     }
 
     fn process_include_directive(&mut self, path: &String) -> Result<(), Error> {
+        let save_source_file = self.source_file.clone();
+        let save_state = self.state.clone();
+
         let path = self.resolve_path(path)?;
-        self.source_files.push(SourceFile::new(&path));
+        self.source_file = SourceFile::new(&path);
         self.readers
             .push(CharReader::new(BufReader::new(File::open(path)?)));
 
+        self.state = StateEnum::new();
         self.process()?;
 
+        self.source_file = save_source_file;
         self.readers.pop();
-        self.source_files.pop();
+        self.state = save_state;
+
         Ok(())
     }
 
@@ -342,12 +343,12 @@ impl<W: Write> Processor<W> {
                             Ok(())
                         }
                         None => Err(Error::AliasNotFound {
-                            source_file: self.source_file(),
+                            source_file: self.source_file.clone(),
                             alias: alias.clone(),
                         }),
                     },
                     None => Err(Error::AliasNotFound {
-                        source_file: self.source_file(),
+                        source_file: self.source_file.clone(),
                         alias: alias.clone(),
                     }),
                 },
@@ -371,7 +372,7 @@ impl<W: Write> Processor<W> {
                 Ok(())
             }
             _ => Err(Error::InvalidDirective {
-                source_file: self.source_file(),
+                source_file: self.source_file.clone(),
                 directive: format!("object {0}", alias),
             }),
         }
@@ -408,7 +409,7 @@ impl<W: Write> Processor<W> {
                 Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
             }
             None => Err(Error::InvalidReference {
-                source_file: self.source_file(),
+                source_file: self.source_file.clone(),
                 reference: reference.clone(),
             }),
         }
@@ -442,7 +443,7 @@ impl<W: Write> Processor<W> {
                         Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?)
                     }
                     None => Err(Error::AliasNotFound {
-                        source_file: self.source_file(),
+                        source_file: self.source_file.clone(),
                         alias: reference.clone(),
                     }),
                 }
@@ -460,13 +461,13 @@ impl<W: Write> Processor<W> {
                         Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?)
                     }
                     None => Err(Error::AliasNotFound {
-                        source_file: self.source_file(),
+                        source_file: self.source_file.clone(),
                         alias: reference.clone(),
                     }),
                 }
             }
             None => Err(Error::InvalidReference {
-                source_file: self.source_file(),
+                source_file: self.source_file.clone(),
                 reference: reference.clone(),
             }),
         }
@@ -507,7 +508,7 @@ impl<W: Write> Processor<W> {
                 Ok(())
             }
             None => Err(Error::VariableNotFound {
-                source_file: self.source_file(),
+                source_file: self.source_file.clone(),
                 name: name.clone(),
             }),
         }
@@ -518,33 +519,39 @@ impl<W: Write> Processor<W> {
         self.write_xref_table()
     }
 
-    pub fn process_directive(&mut self, directive: &Directive) -> Result<(), Error> {
+    pub fn process_directive(&mut self, directive: &Directive) -> Result<StateEnum, Error> {
         if !self.conditionals_result {
-            return Ok(());
+            return Ok(self.state.clone());
         }
 
-        if let StateEnum::Directive(state) = self.state.clone() {
-            self.state_data.clear();
-            self.state = state.end_directive();
-            match directive {
-                Directive::Else => self.process_else_directive()?,
-                Directive::EndIf => self.process_endif_directive()?,
-                Directive::Header => self.process_header_directive()?,
-                Directive::If { expression } => self.process_if_directive(expression)?,
-                Directive::Include { path } => self.process_include_directive(path)?,
-                Directive::IncludeRaw { path } => self.process_includeraw_directive(path)?,
-                Directive::Object { alias } => self.process_object_directive(alias)?,
-                Directive::Reference { alias } => self.process_ref_directive(alias)?,
-                Directive::StartXRef => self.process_startxref_directive()?,
-                Directive::StartXRefObj { alias } => self.process_startxrefobj_directive(alias)?,
-                Directive::StreamLen => self.process_streamlen_directive()?,
-                Directive::Trailer => self.process_trailer_directive()?,
-                Directive::TrailerSize => self.process_trailersize_directive()?,
-                Directive::Var { name } => self.process_var_directive(name)?,
-                Directive::XRef => self.process_xref_directive()?,
-            }
+        match self.state.clone() {
+            StateEnum::Directive(state) => {
+                self.state_data.clear();
+                self.state = state.end_directive();
+                match directive {
+                    Directive::Else => self.process_else_directive()?,
+                    Directive::EndIf => self.process_endif_directive()?,
+                    Directive::Header => self.process_header_directive()?,
+                    Directive::If { expression } => self.process_if_directive(expression)?,
+                    Directive::Include { path } => self.process_include_directive(path)?,
+                    Directive::IncludeRaw { path } => self.process_includeraw_directive(path)?,
+                    Directive::Object { alias } => self.process_object_directive(alias)?,
+                    Directive::Reference { alias } => self.process_ref_directive(alias)?,
+                    Directive::StartXRef => self.process_startxref_directive()?,
+                    Directive::StartXRefObj { alias } => self.process_startxrefobj_directive(alias)?,
+                    Directive::StreamLen => self.process_streamlen_directive()?,
+                    Directive::Trailer => self.process_trailer_directive()?,
+                    Directive::TrailerSize => self.process_trailersize_directive()?,
+                    Directive::Var { name } => self.process_var_directive(name)?,
+                    Directive::XRef => self.process_xref_directive()?,
+                }
+                Ok(state.end_directive())
+            },
+            _ => Err(Error::InvalidState{
+                source_file: self.source_file.clone(),
+                state: self.state.clone(),
+            })
         }
-        Ok(())
     }
 
     pub fn process(&mut self) -> Result<(), Error> {
@@ -566,14 +573,11 @@ impl<W: Write> Processor<W> {
     }
 
     fn reset(&mut self, mode: Mode) -> Result<(), Error> {
-        self.readers = vec![CharReader::new(BufReader::new(File::open(
-            self.source_file().path.as_str(),
-        )?))];
+        self.readers = vec![CharReader::new(BufReader::new(File::open(self.source_file.path.as_str())?))];
         self.mode = mode;
         self.state = StateEnum::new();
-        let source_file = self.source_files.last_mut().unwrap();
-        source_file.line = 0;
-        source_file.column = 0;
+        self.source_file.line = 0;
+        self.source_file.column = 0;
         self.offset = 0;
         Ok(())
     }
