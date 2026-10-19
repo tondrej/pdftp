@@ -132,8 +132,7 @@ impl State<DirectiveState> {
         match processor.next_char()? {
             Some('}') if processor.next_char_is('}')? => {
                 if let Some(directive) = Directive::from_string(processor.state_data.as_str()) {
-                    processor.process_directive(&directive)?;
-                    Ok(self.end_directive())
+                    processor.process_directive(&directive)
                 } else {
                     Err(Error::InvalidDirective {
                         source_file: processor.source_file.clone(),

@@ -11,8 +11,7 @@ fn show_results<W: Write>(processor: &Processor<W>) {
     eprintln!();
     eprintln!(
         "line {:?}, column {:?}",
-        processor.source_file.line,
-        processor.source_file.column
+        processor.source_file.line, processor.source_file.column
     );
     eprintln!("offset {:?}", processor.offset);
     let mut objects = processor.objects.values().collect::<Vec<_>>();

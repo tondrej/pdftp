@@ -258,18 +258,20 @@ impl<W: Write> Processor<W> {
     fn process_include_directive(&mut self, path: &String) -> Result<(), Error> {
         let save_source_file = self.source_file.clone();
         let save_state = self.state.clone();
+        let save_state_data = self.state_data.clone();
 
         let path = self.resolve_path(path)?;
         self.source_file = SourceFile::new(&path);
         self.readers
             .push(CharReader::new(BufReader::new(File::open(path)?)));
-
         self.state = StateEnum::new();
+        self.state_data.clear();
         self.process()?;
 
-        self.source_file = save_source_file;
-        self.readers.pop();
+        self.state_data = save_state_data;
         self.state = save_state;
+        self.readers.pop();
+        self.source_file = save_source_file;
 
         Ok(())
     }
@@ -526,8 +528,6 @@ impl<W: Write> Processor<W> {
 
         match self.state.clone() {
             StateEnum::Directive(state) => {
-                self.state_data.clear();
-                self.state = state.end_directive();
                 match directive {
                     Directive::Else => self.process_else_directive()?,
                     Directive::EndIf => self.process_endif_directive()?,
@@ -538,19 +538,22 @@ impl<W: Write> Processor<W> {
                     Directive::Object { alias } => self.process_object_directive(alias)?,
                     Directive::Reference { alias } => self.process_ref_directive(alias)?,
                     Directive::StartXRef => self.process_startxref_directive()?,
-                    Directive::StartXRefObj { alias } => self.process_startxrefobj_directive(alias)?,
+                    Directive::StartXRefObj { alias } => {
+                        self.process_startxrefobj_directive(alias)?
+                    }
                     Directive::StreamLen => self.process_streamlen_directive()?,
                     Directive::Trailer => self.process_trailer_directive()?,
                     Directive::TrailerSize => self.process_trailersize_directive()?,
                     Directive::Var { name } => self.process_var_directive(name)?,
                     Directive::XRef => self.process_xref_directive()?,
                 }
+                self.state_data.clear();
                 Ok(state.end_directive())
-            },
-            _ => Err(Error::InvalidState{
+            }
+            _ => Err(Error::InvalidState {
                 source_file: self.source_file.clone(),
                 state: self.state.clone(),
-            })
+            }),
         }
     }
 
@@ -573,7 +576,9 @@ impl<W: Write> Processor<W> {
     }
 
     fn reset(&mut self, mode: Mode) -> Result<(), Error> {
-        self.readers = vec![CharReader::new(BufReader::new(File::open(self.source_file.path.as_str())?))];
+        self.readers = vec![CharReader::new(BufReader::new(File::open(
+            self.source_file.path.as_str(),
+        )?))];
         self.mode = mode;
         self.state = StateEnum::new();
         self.source_file.line = 0;
