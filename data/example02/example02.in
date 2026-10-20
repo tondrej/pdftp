@@ -23,9 +23,9 @@ endobj
   /Filter /FlateDecode
   /N 1
 >>
-stream
+{{stream}}
 {{includeraw ../common/gray-flate.dat}}
-endstream
+{{endstream}}
 endobj
 {{object pages}} <<
   /Type /Pages
@@ -49,13 +49,13 @@ endobj
 {{object page1_contents}} <<
   {{streamlen}}
 >>
-stream
+{{stream}}
 BT
 20 180 Td
 /F1 6 Tf
 <29464D4D50> Tj
 ET
-endstream
+{{endstream}}
 endobj
 {{xref}}
 trailer <<

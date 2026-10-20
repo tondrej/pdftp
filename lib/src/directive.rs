@@ -2,6 +2,7 @@
 pub enum Directive {
     Else,
     EndIf,
+    EndStream,
     Header,
     If { expression: String },
     Include { path: String },
@@ -10,6 +11,7 @@ pub enum Directive {
     Reference { alias: String },
     StartXRef,
     StartXRefObj { alias: String },
+    Stream,
     StreamLen,
     Trailer,
     TrailerSize,
@@ -24,8 +26,10 @@ impl Directive {
             1 => match parts[0] {
                 "else" => Some(Directive::Else),
                 "endif" => Some(Directive::EndIf),
+                "endstream" => Some(Directive::EndStream),
                 "header" => Some(Directive::Header),
                 "startxref" => Some(Directive::StartXRef),
+                "stream" => Some(Directive::Stream),
                 "streamlen" => Some(Directive::StreamLen),
                 "trailer" => Some(Directive::Trailer),
                 "trailersize" => Some(Directive::TrailerSize),

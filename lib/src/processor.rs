@@ -28,6 +28,7 @@ pub struct Processor<W: Write> {
     conditionals_result: bool,
     pub aliases: HashMap<String, (ObjNum, GenNum)>,
     pub objects: HashMap<(ObjNum, GenNum), Obj>,
+    object: Option<(ObjNum, GenNum)>,
     variables: HashMap<String, String>,
     pub(crate) state_offset: usize,
     pub(crate) state_data: String,
@@ -74,6 +75,7 @@ impl<W: Write> Processor<W> {
             conditionals: vec![],
             conditionals_result: true,
             objects: HashMap::new(),
+            object: None,
             aliases: HashMap::new(),
             variables: match variables {
                 Some(variables) => variables
@@ -148,7 +150,7 @@ impl<W: Write> Processor<W> {
             return Ok(());
         }
 
-        self.write_all(b"xref\n")?;
+        self.write_all(b"xref")?;
         let mut objects = self.objects.values().cloned().collect::<Vec<Obj>>();
         objects.sort_by_key(|obj| obj.obj_num);
         objects.insert(
@@ -158,6 +160,7 @@ impl<W: Write> Processor<W> {
                 gen_num: 65535,
                 offset: Some(0),
                 alias: None,
+                stream_offset: None,
                 stream_len: None,
             },
         );
@@ -168,13 +171,13 @@ impl<W: Write> Processor<W> {
                 if first {
                     first = false;
                     self.write_all(
-                        format!("{} {}\n", sub_item.obj_num, sub_section.len()).as_bytes(),
+                        format!("\n{} {}", sub_item.obj_num, sub_section.len()).as_bytes(),
                     )?;
                 }
                 if let Some(offset) = sub_item.offset {
                     let kind = if sub_item.obj_num == 0 { 'f' } else { 'n' };
                     self.write_all(
-                        format!("{:010} {:05} {} \n", offset, sub_item.gen_num, kind).as_bytes(),
+                        format!("\n{:010} {:05} {}", offset, sub_item.gen_num, kind).as_bytes(),
                     )?;
                 }
             }
@@ -240,6 +243,23 @@ impl<W: Write> Processor<W> {
         let _ = self.pop_conditional()?;
         self.conditionals_result = self.eval_conditionals();
         Ok(())
+    }
+
+    fn process_endstream_directive(&mut self) -> Result<(), Error> {
+        match self.object {
+            Some((obj_num, gen_num))
+            if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) => {
+                if let Some(stream_offset) = obj.stream_offset {
+                    obj.stream_len = Some(self.offset - stream_offset);
+                }
+                self.write_all(format!("endstream").as_bytes())?;
+                Ok(())
+            },
+            _ => Err(Error::InvalidDirective {
+                source_file: self.source_file.clone(),
+                directive: "endstream".to_string(),
+            })
+        }
     }
 
     fn process_header_directive(&mut self) -> Result<(), Error> {
@@ -327,6 +347,7 @@ impl<W: Write> Processor<W> {
                             gen_num,
                             offset: Some(self.offset),
                             alias: Some(alias),
+                            stream_offset: None,
                             stream_len: None,
                         });
                     self.inc_offset(
@@ -334,6 +355,7 @@ impl<W: Write> Processor<W> {
                             .to_string()
                             .len(),
                     )?;
+                    self.object = Some((obj_num, gen_num));
                     Ok(())
                 }
                 Mode::WriteOutput => match self.aliases.get(&alias) {
@@ -369,8 +391,10 @@ impl<W: Write> Processor<W> {
                         gen_num,
                         offset: Some(self.offset),
                         alias: None,
+                        stream_offset: None,
                         stream_len: None,
                     });
+                self.object = Some((obj_num, gen_num));
                 Ok(())
             }
             _ => Err(Error::InvalidDirective {
@@ -396,6 +420,7 @@ impl<W: Write> Processor<W> {
                     gen_num,
                     offset: None,
                     alias: Some(alias),
+                    stream_offset: None,
                     stream_len: None,
                 });
                 Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
@@ -406,6 +431,7 @@ impl<W: Write> Processor<W> {
                     gen_num,
                     offset: None,
                     alias: None,
+                    stream_offset: None,
                     stream_len: None,
                 });
                 Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
@@ -418,7 +444,7 @@ impl<W: Write> Processor<W> {
     }
 
     fn process_startxref_directive(&mut self) -> Result<(), Error> {
-        self.write_all(format!("startxref\n{}\n", self.xref_offset).as_bytes())?;
+        self.write_all(format!("startxref\n{}", self.xref_offset).as_bytes())?;
         Ok(())
     }
 
@@ -438,6 +464,7 @@ impl<W: Write> Processor<W> {
                     gen_num,
                     offset: None,
                     alias: Some(alias),
+                    stream_offset: None,
                     stream_len: None,
                 });
                 match obj.offset {
@@ -456,6 +483,7 @@ impl<W: Write> Processor<W> {
                     gen_num,
                     offset: None,
                     alias: None,
+                    stream_offset: None,
                     stream_len: None,
                 });
                 match obj.offset {
@@ -475,9 +503,37 @@ impl<W: Write> Processor<W> {
         }
     }
 
+    fn process_stream_directive(&mut self) -> Result<(), Error> {
+        match self.object {
+            Some((obj_num, gen_num))
+                if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) => {
+                if let Some(offset) = obj.offset {
+                    obj.stream_offset = Some(self.offset - offset);
+                }
+                self.write_all(format!("stream").as_bytes())?;
+                Ok(())
+            },
+            _ => Err(Error::InvalidDirective {
+                source_file: self.source_file.clone(),
+                directive: "stream".to_string(),
+            })
+        }
+    }
+
     fn process_streamlen_directive(&mut self) -> Result<(), Error> {
-        /* todo!("streamlen, {:?}", self.source_file()) */
-        Ok(())
+        match self.object {
+            Some((obj_num, gen_num))
+            if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) => {
+                if let Some(stream_len) = obj.stream_len {
+                    self.write_all(format!("{}", stream_len).as_bytes())?;
+                }
+                Ok(())
+            },
+            _ => Err(Error::InvalidDirective {
+                source_file: self.source_file.clone(),
+                directive: "streamlen".to_string(),
+            })
+        }
     }
 
     fn process_trailer_directive(&mut self) -> Result<(), Error> {
@@ -499,7 +555,7 @@ impl<W: Write> Processor<W> {
     }
 
     fn process_trailersize_directive(&mut self) -> Result<(), Error> {
-        self.write_all(format!("/Size {0}", self.get_max_obj_num() + 1).as_bytes())?;
+        self.write_all(format!("{}", self.get_max_obj_num() + 1).as_bytes())?;
         Ok(())
     }
 
@@ -531,6 +587,7 @@ impl<W: Write> Processor<W> {
                 match directive {
                     Directive::Else => self.process_else_directive()?,
                     Directive::EndIf => self.process_endif_directive()?,
+                    Directive::EndStream => self.process_endstream_directive()?,
                     Directive::Header => self.process_header_directive()?,
                     Directive::If { expression } => self.process_if_directive(expression)?,
                     Directive::Include { path } => self.process_include_directive(path)?,
@@ -541,6 +598,7 @@ impl<W: Write> Processor<W> {
                     Directive::StartXRefObj { alias } => {
                         self.process_startxrefobj_directive(alias)?
                     }
+                    Directive::Stream => self.process_stream_directive()?,
                     Directive::StreamLen => self.process_streamlen_directive()?,
                     Directive::Trailer => self.process_trailer_directive()?,
                     Directive::TrailerSize => self.process_trailersize_directive()?,

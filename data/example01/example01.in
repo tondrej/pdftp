@@ -32,15 +32,15 @@ endobj
 >>
 endobj
 {{object page1_contents}} <<
-  {{streamlen}}
+  /Length {{streamlen}}
 >>
-stream
+{{stream}}
 BT
 20 180 Td
 /F1 6 Tf
 ({{var description}}) Tj
 ET
-endstream
+{{endstream}}
 endobj
 {{xref}}
 {{trailer}}
