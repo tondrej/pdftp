@@ -250,7 +250,7 @@ impl<W: Write> Processor<W> {
             Some((obj_num, gen_num))
             if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) => {
                 if let Some(stream_offset) = obj.stream_offset {
-                    obj.stream_len = Some(self.offset - stream_offset);
+                    obj.stream_len = Some(self.offset - stream_offset - 1);
                 }
                 self.write_all(format!("endstream").as_bytes())?;
                 Ok(())
@@ -362,7 +362,7 @@ impl<W: Write> Processor<W> {
                     Some(key) => match self.objects.get(key) {
                         Some(obj) => {
                             self.write_all(
-                                format!("object {0} {1}", obj.obj_num, obj.gen_num).as_bytes(),
+                                format!("{0} {1} obj", obj.obj_num, obj.gen_num).as_bytes(),
                             )?;
                             Ok(())
                         }
@@ -505,12 +505,11 @@ impl<W: Write> Processor<W> {
 
     fn process_stream_directive(&mut self) -> Result<(), Error> {
         match self.object {
-            Some((obj_num, gen_num))
-                if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) => {
-                if let Some(offset) = obj.offset {
-                    obj.stream_offset = Some(self.offset - offset);
-                }
+            Some((obj_num, gen_num)) => {
                 self.write_all(format!("stream").as_bytes())?;
+                if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) {
+                    obj.stream_offset = Some(self.offset + 1);
+                }
                 Ok(())
             },
             _ => Err(Error::InvalidDirective {
@@ -523,7 +522,7 @@ impl<W: Write> Processor<W> {
     fn process_streamlen_directive(&mut self) -> Result<(), Error> {
         match self.object {
             Some((obj_num, gen_num))
-            if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) => {
+            if let Some(obj) = self.objects.get(&(obj_num, gen_num)) => {
                 if let Some(stream_len) = obj.stream_len {
                     self.write_all(format!("{}", stream_len).as_bytes())?;
                 }
