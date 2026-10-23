@@ -1,13 +1,11 @@
 use anyhow::Result;
 use clap::Parser;
 use pdftp_lib::processor::Processor;
-use std::fs::File;
-use std::io::{BufWriter, Write};
 
 mod args;
 use args::Args;
 
-fn show_results<W: Write>(processor: &Processor<W>) {
+fn show_results(processor: &Processor) {
     eprintln!();
     eprintln!(
         "line {:?}, column {:?}",
@@ -23,19 +21,8 @@ fn show_results<W: Write>(processor: &Processor<W>) {
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    match args.output_filename {
-        Some(output_filename) => {
-            let output = BufWriter::new(File::create(output_filename)?);
-            let mut processor = Processor::new(&args.input_filename, output, args.variable)?;
-            processor.execute()?;
-            show_results(&processor);
-        }
-        None => {
-            let output = std::io::stdout().lock();
-            let mut processor = Processor::new(&args.input_filename, output, args.variable)?;
-            processor.execute()?;
-            show_results(&processor);
-        }
-    };
+    let mut processor = Processor::new(&args.input_filename, &args.output_filename, args.variable)?;
+    processor.execute()?;
+    show_results(&processor);
     Ok(())
 }

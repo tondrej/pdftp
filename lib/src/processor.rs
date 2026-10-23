@@ -1,5 +1,5 @@
 use crate::conditional::Conditional;
-use crate::directive::Directive;
+use crate::directive::{Directive, ENDSTREAM, STREAM};
 use crate::error::Error;
 use crate::obj::{Obj, ObjHandle};
 use crate::source_file::SourceFile;
@@ -9,7 +9,7 @@ use char_reader::CharReader;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 pub const HEADER: &[u8] = b"%PDF-1.7\n%\xa0\xf2\xa4\xf4";
@@ -20,9 +20,9 @@ enum Mode {
     WriteOutput,
 }
 
-pub struct Processor<W: Write> {
+pub struct Processor {
     readers: Vec<CharReader<BufReader<File>>>,
-    writer: W,
+    writer: BufWriter<File>,
     mode: Mode,
     conditionals: Vec<Conditional>,
     conditionals_result: bool,
@@ -38,7 +38,7 @@ pub struct Processor<W: Write> {
     pub xref_offset: usize,
 }
 
-impl<W: Write> Write for Processor<W> {
+impl Write for Processor {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         match self.mode {
             Mode::ReadInput => {
@@ -61,13 +61,14 @@ impl<W: Write> Write for Processor<W> {
     }
 }
 
-impl<W: Write> Processor<W> {
+impl Processor {
     pub fn new(
-        path: &str,
-        writer: W,
+        input_path: &str,
+        output_path: &str,
         variables: Option<Vec<(String, String)>>,
     ) -> Result<Self, Error> {
-        let reader = CharReader::new(BufReader::new(File::open(path)?));
+        let reader = CharReader::new(BufReader::new(File::open(input_path)?));
+        let writer = BufWriter::new(File::create(output_path)?);
         Ok(Self {
             readers: vec![reader],
             writer,
@@ -87,7 +88,7 @@ impl<W: Write> Processor<W> {
             state: StateEnum::new(),
             state_offset: 0,
             state_data: String::with_capacity(255),
-            source_file: SourceFile::new(path),
+            source_file: SourceFile::new(input_path),
             offset: 0,
             xref_offset: 0,
         })
@@ -248,17 +249,18 @@ impl<W: Write> Processor<W> {
     fn process_endstream_directive(&mut self) -> Result<(), Error> {
         match self.object {
             Some((obj_num, gen_num))
-            if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) => {
+                if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) =>
+            {
                 if let Some(stream_offset) = obj.stream_offset {
                     obj.stream_len = Some(self.offset - stream_offset - 1);
                 }
-                self.write_all(format!("endstream").as_bytes())?;
+                self.write_all(ENDSTREAM.as_bytes())?;
                 Ok(())
-            },
+            }
             _ => Err(Error::InvalidDirective {
                 source_file: self.source_file.clone(),
-                directive: "endstream".to_string(),
-            })
+                directive: ENDSTREAM.to_string(),
+            }),
         }
     }
 
@@ -275,7 +277,7 @@ impl<W: Write> Processor<W> {
         Ok(())
     }
 
-    fn process_include_directive(&mut self, path: &String) -> Result<(), Error> {
+    fn process_include_directive(&mut self, path: &str) -> Result<(), Error> {
         let save_source_file = self.source_file.clone();
         let save_state = self.state.clone();
         let save_state_data = self.state_data.clone();
@@ -301,8 +303,8 @@ impl<W: Write> Processor<W> {
         Ok(())
     }
 
-    fn process_includeraw_directive(&mut self, path: &String) -> Result<(), Error> {
-        let path = self.resolve_path(&path)?;
+    fn process_includeraw_directive(&mut self, path: &str) -> Result<(), Error> {
+        let path = self.resolve_path(path)?;
         let file = File::open(path)?;
         match self.mode {
             Mode::ReadInput => {
@@ -323,7 +325,7 @@ impl<W: Write> Processor<W> {
         Ok(())
     }
 
-    fn process_object_directive(&mut self, alias: &String) -> Result<(), Error> {
+    fn process_object_directive(&mut self, alias: &str) -> Result<(), Error> {
         match ObjHandle::parse(alias) {
             Some(ObjHandle::Alias(alias)) => match self.mode {
                 Mode::ReadInput => {
@@ -404,7 +406,7 @@ impl<W: Write> Processor<W> {
         }
     }
 
-    pub fn process_ref_directive(&mut self, reference: &String) -> Result<(), Error> {
+    pub fn process_ref_directive(&mut self, reference: &str) -> Result<(), Error> {
         match ObjHandle::parse(reference) {
             Some(ObjHandle::Alias(alias)) => {
                 let next_obj_num = self.get_max_obj_num() + 1;
@@ -438,7 +440,7 @@ impl<W: Write> Processor<W> {
             }
             None => Err(Error::InvalidReference {
                 source_file: self.source_file.clone(),
-                reference: reference.clone(),
+                reference: reference.to_string(),
             }),
         }
     }
@@ -448,7 +450,7 @@ impl<W: Write> Processor<W> {
         Ok(())
     }
 
-    fn process_startxrefobj_directive(&mut self, reference: &String) -> Result<(), Error> {
+    fn process_startxrefobj_directive(&mut self, reference: &str) -> Result<(), Error> {
         match ObjHandle::parse(reference) {
             Some(ObjHandle::Alias(alias)) => {
                 let next_obj_num = self.get_max_obj_num() + 1;
@@ -473,7 +475,7 @@ impl<W: Write> Processor<W> {
                     }
                     None => Err(Error::AliasNotFound {
                         source_file: self.source_file.clone(),
-                        alias: reference.clone(),
+                        alias: reference.to_string(),
                     }),
                 }
             }
@@ -492,13 +494,13 @@ impl<W: Write> Processor<W> {
                     }
                     None => Err(Error::AliasNotFound {
                         source_file: self.source_file.clone(),
-                        alias: reference.clone(),
+                        alias: reference.to_string(),
                     }),
                 }
             }
             None => Err(Error::InvalidReference {
                 source_file: self.source_file.clone(),
-                reference: reference.clone(),
+                reference: reference.to_string(),
             }),
         }
     }
@@ -506,32 +508,31 @@ impl<W: Write> Processor<W> {
     fn process_stream_directive(&mut self) -> Result<(), Error> {
         match self.object {
             Some((obj_num, gen_num)) => {
-                self.write_all(format!("stream").as_bytes())?;
+                self.write_all(STREAM.as_bytes())?;
                 if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) {
                     obj.stream_offset = Some(self.offset + 1);
                 }
                 Ok(())
-            },
+            }
             _ => Err(Error::InvalidDirective {
                 source_file: self.source_file.clone(),
                 directive: "stream".to_string(),
-            })
+            }),
         }
     }
 
     fn process_streamlen_directive(&mut self) -> Result<(), Error> {
         match self.object {
-            Some((obj_num, gen_num))
-            if let Some(obj) = self.objects.get(&(obj_num, gen_num)) => {
+            Some((obj_num, gen_num)) if let Some(obj) = self.objects.get(&(obj_num, gen_num)) => {
                 if let Some(stream_len) = obj.stream_len {
                     self.write_all(format!("{}", stream_len).as_bytes())?;
                 }
                 Ok(())
-            },
+            }
             _ => Err(Error::InvalidDirective {
                 source_file: self.source_file.clone(),
                 directive: "streamlen".to_string(),
-            })
+            }),
         }
     }
 
@@ -558,7 +559,7 @@ impl<W: Write> Processor<W> {
         Ok(())
     }
 
-    fn process_var_directive(&mut self, name: &String) -> Result<(), Error> {
+    fn process_var_directive(&mut self, name: &str) -> Result<(), Error> {
         match self.get_variable(name) {
             Some(value) => {
                 self.write_all(value.as_bytes())?;
@@ -566,7 +567,7 @@ impl<W: Write> Processor<W> {
             }
             None => Err(Error::VariableNotFound {
                 source_file: self.source_file.clone(),
-                name: name.clone(),
+                name: name.to_string(),
             }),
         }
     }

@@ -12,15 +12,16 @@ type GenNum = usize;
 #[cfg(test)]
 mod tests {
     use crate::processor::Processor;
-    use std::io;
-    use std::io::BufWriter;
 
     #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",
-            BufWriter::new(io::stdout()),
-            vec![].into(),
+            "../data/example01/test_output.pdf",
+            Some(vec![
+                ("cat_ver".to_string(), "1.7".to_string()),
+                ("description".to_string(), "bla".to_string()),
+            ]),
         )
         .unwrap();
         processor.execute().unwrap();

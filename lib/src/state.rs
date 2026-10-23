@@ -2,7 +2,6 @@ use crate::directive::Directive;
 use crate::error::Error;
 use crate::processor::Processor;
 use std::fmt::{Display, Formatter};
-use std::io::Write;
 use std::marker::PhantomData;
 
 #[derive(Clone, Debug)]
@@ -50,7 +49,7 @@ impl StateEnum {
         })
     }
 
-    pub fn advance<W: Write>(self, processor: &mut Processor<W>) -> Result<Self, Error> {
+    pub fn advance(self, processor: &mut Processor) -> Result<Self, Error> {
         match self {
             StateEnum::Normal(state) => state.advance(processor),
             StateEnum::Escaped(state) => state.advance(processor),
@@ -61,7 +60,7 @@ impl StateEnum {
 }
 
 impl State<NormalState> {
-    pub fn advance<W: Write>(self, processor: &mut Processor<W>) -> Result<StateEnum, Error> {
+    pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some(c) => match c {
                 '\n' => {
@@ -110,7 +109,7 @@ impl State<NormalState> {
 }
 
 impl State<EscapedState> {
-    pub fn advance<W: Write>(self, processor: &mut Processor<W>) -> Result<StateEnum, Error> {
+    pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some(c) => {
                 processor.process_char(c)?;
@@ -128,7 +127,7 @@ impl State<EscapedState> {
 }
 
 impl State<DirectiveState> {
-    pub fn advance<W: Write>(self, processor: &mut Processor<W>) -> Result<StateEnum, Error> {
+    pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some('}') if processor.next_char_is('}')? => {
                 if let Some(directive) = Directive::from_string(processor.state_data.as_str()) {
@@ -159,7 +158,7 @@ impl State<DirectiveState> {
 }
 
 impl State<FinishedState> {
-    pub fn advance<W: Write>(&self, _processor: &mut Processor<W>) -> Result<StateEnum, Error> {
+    pub fn advance(&self, _processor: &mut Processor) -> Result<StateEnum, Error> {
         Err(Error::Finished)
     }
 }

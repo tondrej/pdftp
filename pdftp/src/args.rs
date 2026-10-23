@@ -7,7 +7,7 @@ pub struct Args {
     #[arg(short, long)]
     pub input_filename: String,
     #[arg(short, long)]
-    pub output_filename: Option<String>,
+    pub output_filename: String,
     #[arg(short, long, value_name = "KEY=VALUE", value_parser = parse_key_val::<String, String>)]
     pub variable: Option<Vec<(String, String)>>,
 }
