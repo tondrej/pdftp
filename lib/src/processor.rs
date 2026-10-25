@@ -252,7 +252,9 @@ impl Processor {
                 if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) =>
             {
                 if let Some(stream_offset) = obj.stream_offset {
-                    obj.stream_len = Some(self.offset - stream_offset - 1);
+                    let stream_len = self.offset - stream_offset - 1;
+                    obj.stream_len = Some(stream_len);
+                    self.inc_offset(format!("{}", stream_len).len())?;
                 }
                 self.write_all(ENDSTREAM.as_bytes())?;
                 Ok(())
