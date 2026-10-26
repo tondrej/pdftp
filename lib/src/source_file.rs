@@ -1,6 +1,6 @@
+use crate::error::Error;
 use std::io;
 use std::path::{Path, PathBuf};
-use crate::error::Error;
 
 #[derive(Debug, Clone)]
 pub struct SourceFile {

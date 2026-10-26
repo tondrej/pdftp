@@ -139,11 +139,12 @@ impl Processor {
             "\r" => Some(Eol::Cr),
             "\n" => Some(Eol::Lf),
             "\r\n" => Some(Eol::CrLf),
-            _ => return Err(Error::InvalidEol
-                {
+            _ => {
+                return Err(Error::InvalidEol {
                     source_file: self.source_file.clone(),
                     eol: eol.to_string(),
-                }),
+                });
+            }
         };
         for c in eol.chars() {
             self.process_char(c)?;
@@ -254,10 +255,7 @@ impl Processor {
                     Some(Eol::Cr) => 1usize,
                     Some(Eol::Lf) => 1usize,
                     Some(Eol::CrLf) => 2usize,
-                    None => {
-                        // self.write_all(b"\n")?;
-                        0usize
-                    }
+                    None => 0usize,
                 };
                 if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num))
                     && let Some(stream_offset) = obj.stream_offset
