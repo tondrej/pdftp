@@ -19,7 +19,7 @@ endobj
 >>
 endobj
 {{object outputintent1profile}} <<
-  {{streamlen}}
+  /Length {{streamlen}}
   /Filter /FlateDecode
   /N 1
 >>

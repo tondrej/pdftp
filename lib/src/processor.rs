@@ -178,7 +178,7 @@ impl Processor {
                 if let Some(offset) = sub_item.offset {
                     let kind = if sub_item.obj_num == 0 { 'f' } else { 'n' };
                     self.write_all(
-                        format!("\n{:010} {:05} {}", offset, sub_item.gen_num, kind).as_bytes(),
+                        format!("\n{:010} {:05} {} ", offset, sub_item.gen_num, kind).as_bytes(),
                     )?;
                 }
             }
@@ -251,7 +251,7 @@ impl Processor {
             Some((obj_num, gen_num))
                 if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) =>
             {
-                if let Some(stream_offset) = obj.stream_offset {
+                if let Some(stream_offset) = obj.stream_offset && obj.stream_len.is_none() {
                     let stream_len = self.offset - stream_offset - 1;
                     obj.stream_len = Some(stream_len);
                     self.inc_offset(format!("{}", stream_len).len())?;
@@ -315,92 +315,59 @@ impl Processor {
             Mode::WriteOutput => {
                 let mut reader = BufReader::new(file);
                 loop {
-                    let buffer = reader.fill_buf()?;
-                    if buffer.is_empty() {
+                    let len = {
+                        let buffer = reader.fill_buf()?;
+                        let len = buffer.len();
+                        if len > 0 {
+                            self.write_all(buffer)?;
+                            self.flush()?;
+                        }
+                        len
+                    };
+                    if len == 0 {
                         break;
                     }
-                    self.write_all(buffer)?;
-                    self.flush()?;
+                    reader.consume(len);
                 }
             }
         }
         Ok(())
     }
 
+    fn ensure_object<F: Fn(&mut Obj)>(
+        &mut self,
+        handle: &ObjHandle,
+        update: F,
+    ) -> (ObjNum, GenNum) {
+        let max_obj_num = self.get_max_obj_num();
+        let alias = match handle {
+            ObjHandle::Alias(alias) => Some(alias.clone()),
+            _ => None,
+        };
+        let (obj_num, gen_num) = match handle {
+            ObjHandle::Alias(alias) => *self.aliases.entry(alias.clone()).or_insert((max_obj_num + 1, 0)),
+            ObjHandle::Id(obj_num, gen_num) => (*obj_num, *gen_num),
+        };
+        let obj = self.objects.entry((obj_num, gen_num)).and_modify(&update).or_insert({
+            let mut obj = Obj { obj_num, gen_num, offset: Some(self.offset), alias, stream_offset: None, stream_len: None };
+            update(& mut obj);
+            obj
+        });
+        (obj.obj_num, obj.gen_num)
+    }
+
     fn process_object_directive(&mut self, alias: &str) -> Result<(), Error> {
+        let offset = self.offset;
         match ObjHandle::parse(alias) {
-            Some(ObjHandle::Alias(alias)) => match self.mode {
-                Mode::ReadInput => {
-                    let (obj_num, gen_num) = match self.aliases.get(&alias) {
-                        Some(&obj_num) => obj_num,
-                        None => (self.get_max_obj_num() + 1, 0),
-                    };
-                    self.aliases
-                        .entry(alias.clone())
-                        .or_insert((obj_num, gen_num));
-                    self.objects
-                        .entry((obj_num, gen_num))
-                        .and_modify(|obj| {
-                            obj.obj_num = obj_num;
-                            obj.gen_num = gen_num;
-                            obj.offset = Some(self.offset);
-                            obj.alias = Some(alias.clone());
-                        })
-                        .or_insert(Obj {
-                            obj_num,
-                            gen_num,
-                            offset: Some(self.offset),
-                            alias: Some(alias),
-                            stream_offset: None,
-                            stream_len: None,
-                        });
-                    self.inc_offset(
-                        format!("object {0} {1}", obj_num, gen_num)
-                            .to_string()
-                            .len(),
-                    )?;
-                    self.object = Some((obj_num, gen_num));
-                    Ok(())
-                }
-                Mode::WriteOutput => match self.aliases.get(&alias) {
-                    Some(key) => match self.objects.get(key) {
-                        Some(obj) => {
-                            self.write_all(
-                                format!("{0} {1} obj", obj.obj_num, obj.gen_num).as_bytes(),
-                            )?;
-                            Ok(())
-                        }
-                        None => Err(Error::AliasNotFound {
-                            source_file: self.source_file.clone(),
-                            alias: alias.clone(),
-                        }),
-                    },
-                    None => Err(Error::AliasNotFound {
-                        source_file: self.source_file.clone(),
-                        alias: alias.clone(),
-                    }),
-                },
-            },
-            Some(ObjHandle::Id(obj_num, gen_num)) => {
-                self.objects
-                    .entry((obj_num, gen_num))
-                    .and_modify(|obj| {
-                        obj.obj_num = obj_num;
-                        obj.gen_num = gen_num;
-                        obj.offset = Some(self.offset);
-                        obj.alias = None;
-                    })
-                    .or_insert(Obj {
-                        obj_num,
-                        gen_num,
-                        offset: Some(self.offset),
-                        alias: None,
-                        stream_offset: None,
-                        stream_len: None,
-                    });
+            Some(handle) => {
+                let (obj_num, gen_num) = self.ensure_object(&handle, |obj| {
+                    obj.offset = Some(offset);
+                    obj.alias = Some(alias.to_string());
+                });
+            self.write_all(format!("{0} {1} obj", obj_num, gen_num).as_bytes())?;
                 self.object = Some((obj_num, gen_num));
                 Ok(())
-            }
+            },
             _ => Err(Error::InvalidDirective {
                 source_file: self.source_file.clone(),
                 directive: format!("object {0}", alias),
@@ -597,9 +564,7 @@ impl Processor {
                     Directive::Object { alias } => self.process_object_directive(alias)?,
                     Directive::Reference { alias } => self.process_ref_directive(alias)?,
                     Directive::StartXRef => self.process_startxref_directive()?,
-                    Directive::StartXRefObj { alias } => {
-                        self.process_startxrefobj_directive(alias)?
-                    }
+                    Directive::StartXRefObj { alias } => self.process_startxrefobj_directive(alias)?,
                     Directive::Stream => self.process_stream_directive()?,
                     Directive::StreamLen => self.process_streamlen_directive()?,
                     Directive::Trailer => self.process_trailer_directive()?,
