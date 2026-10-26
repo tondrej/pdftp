@@ -81,7 +81,7 @@ impl State<NormalState> {
                     Ok(self.begin_directive())
                 }
                 _ => {
-                    processor.inc_column();
+                    processor.next_column();
                     processor.process_char(c)?;
                     Ok(StateEnum::new())
                 }
@@ -131,7 +131,7 @@ impl State<DirectiveState> {
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some('}') if processor.next_char_is('}')? => {
-                if let Some(directive) = Directive::parse(processor.state_data.as_str()) {
+                if let Some(directive) = Directive::from_str(processor.state_data.as_str()) {
                     processor.process_directive(&directive)
                 } else {
                     Err(Error::InvalidDirective {

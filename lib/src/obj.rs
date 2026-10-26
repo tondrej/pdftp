@@ -10,13 +10,14 @@ pub struct Obj {
     pub stream_len: Option<usize>,
 }
 
+#[derive(Debug)]
 pub enum ObjHandle {
     Alias(String),
     Id(ObjNum, GenNum),
 }
 
 impl ObjHandle {
-    pub fn parse(s: &str) -> Option<Self> {
+    pub fn from_str(s: &str) -> Option<Self> {
         let parts = s.split(' ').collect::<Vec<_>>();
         match parts.len() {
             1 => Some(ObjHandle::Alias(parts[0].to_string())),

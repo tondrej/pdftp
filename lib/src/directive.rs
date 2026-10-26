@@ -38,7 +38,7 @@ pub const VAR: &str = "var";
 pub const XREF: &str = "xref";
 
 impl Directive {
-    pub fn parse(s: &str) -> Option<Directive> {
+    pub fn from_str(s: &str) -> Option<Directive> {
         let parts = s.split(' ').collect::<Vec<_>>();
         match parts.len() {
             1 => match parts[0] {

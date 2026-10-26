@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::io::{BufRead, BufReader, BufWriter, Write};
-use std::path::{Path, PathBuf};
 
 pub const HEADER: &[u8] = b"%PDF-1.7\n%\xa0\xf2\xa4\xf4";
 
@@ -24,7 +23,7 @@ enum Mode {
 enum Eol {
     Cr,
     Lf,
-    CrLf
+    CrLf,
 }
 
 pub struct Processor {
@@ -103,32 +102,12 @@ impl Processor {
         })
     }
 
-    pub fn reader(&mut self) -> &mut CharReader<BufReader<File>> {
+    pub fn mut_reader(&mut self) -> &mut CharReader<BufReader<File>> {
         self.readers.last_mut().unwrap()
     }
 
-    pub fn resolve_path(&mut self, path: &str) -> Result<String, Error> {
-        // absolute
-        if Path::is_absolute(path.as_ref()) {
-            return Ok(path.to_string());
-        }
-
-        // relative to current filename
-        let mut path_buf = {
-            let mut path_buf = PathBuf::from(self.source_file.path.as_str());
-            path_buf.pop();
-            path_buf
-        };
-        path_buf.push(path);
-        Ok(path_buf
-            .canonicalize()?
-            .to_str()
-            .ok_or(Error::Io(io::Error::from(io::ErrorKind::InvalidFilename)))?
-            .to_string())
-    }
-
     pub fn peek_char(&mut self) -> Result<Option<char>, Error> {
-        Ok(self.reader().peek_char()?)
+        Ok(self.mut_reader().peek_char()?)
     }
 
     pub fn peek_char_is(&mut self, c: char) -> Result<bool, Error> {
@@ -139,7 +118,7 @@ impl Processor {
     }
 
     pub fn next_char(&mut self) -> Result<Option<char>, Error> {
-        Ok(self.reader().next_char()?)
+        Ok(self.mut_reader().next_char()?)
     }
 
     pub fn next_char_is(&mut self, c: char) -> Result<bool, Error> {
@@ -150,13 +129,21 @@ impl Processor {
         Ok(peek)
     }
 
+    pub fn next_column(&mut self) {
+        self.source_file.next_column();
+    }
+
     pub fn next_line(&mut self, eol: &str) -> Result<(), Error> {
         self.source_file.next_line();
         self.last_eol = match eol {
             "\r" => Some(Eol::Cr),
             "\n" => Some(Eol::Lf),
             "\r\n" => Some(Eol::CrLf),
-            _ => None,
+            _ => return Err(Error::InvalidEol
+                {
+                    source_file: self.source_file.clone(),
+                    eol: eol.to_string(),
+                }),
         };
         for c in eol.chars() {
             self.process_char(c)?;
@@ -208,10 +195,6 @@ impl Processor {
         self.conditionals
             .iter()
             .all(|c| c.on == self.variables.contains_key(&c.name))
-    }
-
-    pub fn inc_column(&mut self) {
-        self.source_file.column += 1;
     }
 
     pub fn process_char(&mut self, c: char) -> Result<(), Error> {
@@ -266,8 +249,7 @@ impl Processor {
 
     fn process_endstream_directive(&mut self) -> Result<(), Error> {
         match self.object {
-            Some((obj_num, gen_num)) =>
-            {
+            Some((obj_num, gen_num)) => {
                 let eol_size = match self.last_eol {
                     Some(Eol::Cr) => 1usize,
                     Some(Eol::Lf) => 1usize,
@@ -275,10 +257,12 @@ impl Processor {
                     None => {
                         // self.write_all(b"\n")?;
                         0usize
-                    },
+                    }
                 };
-                if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) &&
-                    let Some(stream_offset) = obj.stream_offset && obj.stream_len.is_none() {
+                if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num))
+                    && let Some(stream_offset) = obj.stream_offset
+                    && obj.stream_len.is_none()
+                {
                     let stream_len = self.offset - stream_offset - eol_size;
                     obj.stream_len = Some(stream_len);
                     self.offset += format!("{}", stream_len).len();
@@ -307,11 +291,11 @@ impl Processor {
     }
 
     fn process_include_directive(&mut self, path: &str) -> Result<(), Error> {
+        let path = self.source_file.resolve_path(path)?;
         let save_source_file = self.source_file.clone();
         let save_state = self.state.clone();
         let save_state_data = self.state_data.clone();
 
-        let path = self.resolve_path(path)?;
         self.source_file = SourceFile::new(&path);
         self.readers
             .push(CharReader::new(BufReader::new(File::open(path)?)));
@@ -328,7 +312,7 @@ impl Processor {
     }
 
     fn process_includeraw_directive(&mut self, path: &str) -> Result<(), Error> {
-        let path = self.resolve_path(path)?;
+        let path = self.source_file.resolve_path(path)?;
         let file = File::open(path)?;
         match self.mode {
             Mode::ReadInput => {
@@ -365,29 +349,43 @@ impl Processor {
             _ => None,
         };
         let (obj_num, gen_num) = match handle {
-            ObjHandle::Alias(alias) => *self.aliases.entry(alias.clone()).or_insert((max_obj_num + 1, 0)),
+            ObjHandle::Alias(alias) => *self
+                .aliases
+                .entry(alias.clone())
+                .or_insert((max_obj_num + 1, 0)),
             ObjHandle::Id(obj_num, gen_num) => (*obj_num, *gen_num),
         };
-        let obj = self.objects.entry((obj_num, gen_num)).and_modify(&update).or_insert({
-            let mut obj = Obj { obj_num, gen_num, offset: Some(self.offset), alias, stream_offset: None, stream_len: None };
-            update(& mut obj);
-            obj
-        });
+        let obj = self
+            .objects
+            .entry((obj_num, gen_num))
+            .and_modify(&update)
+            .or_insert({
+                let mut obj = Obj {
+                    obj_num,
+                    gen_num,
+                    offset: Some(self.offset),
+                    alias,
+                    stream_offset: None,
+                    stream_len: None,
+                };
+                update(&mut obj);
+                obj
+            });
         (obj.obj_num, obj.gen_num)
     }
 
     fn process_object_directive(&mut self, alias: &str) -> Result<(), Error> {
         let offset = self.offset;
-        match ObjHandle::parse(alias) {
+        match ObjHandle::from_str(alias) {
             Some(handle) => {
                 let (obj_num, gen_num) = self.ensure_object(&handle, |obj| {
                     obj.offset = Some(offset);
                     obj.alias = Some(alias.to_string());
                 });
-            self.write_all(format!("{0} {1} obj", obj_num, gen_num).as_bytes())?;
+                self.write_all(format!("{0} {1} obj", obj_num, gen_num).as_bytes())?;
                 self.object = Some((obj_num, gen_num));
                 Ok(())
-            },
+            }
             _ => Err(Error::InvalidDirective {
                 source_file: self.source_file.clone(),
                 directive: format!("object {0}", alias),
@@ -396,7 +394,7 @@ impl Processor {
     }
 
     pub fn process_ref_directive(&mut self, reference: &str) -> Result<(), Error> {
-        match ObjHandle::parse(reference) {
+        match ObjHandle::from_str(reference) {
             Some(ObjHandle::Alias(alias)) => {
                 let next_obj_num = self.get_max_obj_num() + 1;
                 let (obj_num, gen_num) = {
@@ -440,7 +438,7 @@ impl Processor {
     }
 
     fn process_startxrefobj_directive(&mut self, reference: &str) -> Result<(), Error> {
-        match ObjHandle::parse(reference) {
+        match ObjHandle::from_str(reference) {
             Some(ObjHandle::Alias(alias)) => {
                 let next_obj_num = self.get_max_obj_num() + 1;
                 let (obj_num, gen_num) = {
@@ -502,12 +500,12 @@ impl Processor {
                     Some('\r') if self.next_char_is('\n')? => {
                         self.next_line("\r\n")?;
                         self.last_eol = None;
-                    },
+                    }
                     Some('\n') => {
                         self.next_line("\n")?;
                         self.last_eol = None;
-                    },
-                    _ => {},
+                    }
+                    _ => {}
                 }
                 if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) {
                     obj.stream_offset = Some(self.offset);
@@ -595,7 +593,9 @@ impl Processor {
                     Directive::Object { alias } => self.process_object_directive(alias)?,
                     Directive::Reference { alias } => self.process_ref_directive(alias)?,
                     Directive::StartXRef => self.process_startxref_directive()?,
-                    Directive::StartXRefObj { alias } => self.process_startxrefobj_directive(alias)?,
+                    Directive::StartXRefObj { alias } => {
+                        self.process_startxrefobj_directive(alias)?
+                    }
                     Directive::Stream => self.process_stream_directive()?,
                     Directive::StreamLen => self.process_streamlen_directive()?,
                     Directive::Trailer => self.process_trailer_directive()?,

@@ -17,6 +17,11 @@ pub enum Error {
         source_file: SourceFile,
         state: StateEnum,
     },
+    #[error("{source_file:?} Invalid directive: {eol:?}")]
+    InvalidEol {
+        source_file: SourceFile,
+        eol: String,
+    },
     #[error("{source_file:?} Invalid directive: {directive:?}")]
     InvalidDirective {
         source_file: SourceFile,
