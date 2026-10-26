@@ -14,10 +14,17 @@ use std::path::{Path, PathBuf};
 
 pub const HEADER: &[u8] = b"%PDF-1.7\n%\xa0\xf2\xa4\xf4";
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 enum Mode {
     ReadInput,
     WriteOutput,
+}
+
+#[derive(Debug)]
+enum Eol {
+    Cr,
+    Lf,
+    CrLf
 }
 
 pub struct Processor {
@@ -36,6 +43,7 @@ pub struct Processor {
     pub source_file: SourceFile,
     pub offset: usize,
     pub xref_offset: usize,
+    last_eol: Option<Eol>,
 }
 
 impl Write for Processor {
@@ -91,6 +99,7 @@ impl Processor {
             source_file: SourceFile::new(input_path),
             offset: 0,
             xref_offset: 0,
+            last_eol: None,
         })
     }
 
@@ -141,8 +150,17 @@ impl Processor {
         Ok(peek)
     }
 
-    pub fn next_line(&mut self) -> Result<(), Error> {
+    pub fn next_line(&mut self, eol: &str) -> Result<(), Error> {
         self.source_file.next_line();
+        self.last_eol = match eol {
+            "\r" => Some(Eol::Cr),
+            "\n" => Some(Eol::Lf),
+            "\r\n" => Some(Eol::CrLf),
+            _ => None,
+        };
+        for c in eol.chars() {
+            self.process_char(c)?;
+        }
         Ok(())
     }
 
@@ -248,13 +266,22 @@ impl Processor {
 
     fn process_endstream_directive(&mut self) -> Result<(), Error> {
         match self.object {
-            Some((obj_num, gen_num))
-                if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) =>
+            Some((obj_num, gen_num)) =>
             {
-                if let Some(stream_offset) = obj.stream_offset && obj.stream_len.is_none() {
-                    let stream_len = self.offset - stream_offset - 1;
+                let eol_size = match self.last_eol {
+                    Some(Eol::Cr) => 1usize,
+                    Some(Eol::Lf) => 1usize,
+                    Some(Eol::CrLf) => 2usize,
+                    None => {
+                        // self.write_all(b"\n")?;
+                        0usize
+                    },
+                };
+                if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) &&
+                    let Some(stream_offset) = obj.stream_offset && obj.stream_len.is_none() {
+                    let stream_len = self.offset - stream_offset - eol_size;
                     obj.stream_len = Some(stream_len);
-                    self.inc_offset(format!("{}", stream_len).len())?;
+                    self.offset += format!("{}", stream_len).len();
                 }
                 self.write_all(ENDSTREAM.as_bytes())?;
                 Ok(())
@@ -300,29 +327,21 @@ impl Processor {
         Ok(())
     }
 
-    fn inc_offset(&mut self, offset: usize) -> Result<(), Error> {
-        self.offset += offset;
-        Ok(())
-    }
-
     fn process_includeraw_directive(&mut self, path: &str) -> Result<(), Error> {
         let path = self.resolve_path(path)?;
         let file = File::open(path)?;
         match self.mode {
             Mode::ReadInput => {
-                self.inc_offset(file.metadata()?.len() as usize)?;
+                self.offset += file.metadata()?.len() as usize;
             }
             Mode::WriteOutput => {
                 let mut reader = BufReader::new(file);
                 loop {
                     let len = {
                         let buffer = reader.fill_buf()?;
-                        let len = buffer.len();
-                        if len > 0 {
-                            self.write_all(buffer)?;
-                            self.flush()?;
-                        }
-                        len
+                        self.write_all(buffer)?;
+                        self.flush()?;
+                        buffer.len()
                     };
                     if len == 0 {
                         break;
@@ -331,6 +350,7 @@ impl Processor {
                 }
             }
         }
+        self.last_eol = None;
         Ok(())
     }
 
@@ -478,8 +498,19 @@ impl Processor {
         match self.object {
             Some((obj_num, gen_num)) => {
                 self.write_all(STREAM.as_bytes())?;
+                match self.next_char()? {
+                    Some('\r') if self.next_char_is('\n')? => {
+                        self.next_line("\r\n")?;
+                        self.last_eol = None;
+                    },
+                    Some('\n') => {
+                        self.next_line("\n")?;
+                        self.last_eol = None;
+                    },
+                    _ => {},
+                }
                 if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) {
-                    obj.stream_offset = Some(self.offset + 1);
+                    obj.stream_offset = Some(self.offset);
                 }
                 Ok(())
             }

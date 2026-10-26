@@ -64,14 +64,15 @@ impl State<NormalState> {
         match processor.next_char()? {
             Some(c) => match c {
                 '\n' => {
-                    processor.next_line()?;
-                    processor.process_char(c)?;
+                    processor.next_line("\n")?;
                     Ok(StateEnum::new())
                 }
                 '\r' if processor.next_char_is('\n')? => {
-                    processor.next_line()?;
-                    processor.process_char('\r')?;
-                    processor.process_char('\n')?;
+                    processor.next_line("\r\n")?;
+                    Ok(StateEnum::new())
+                }
+                '\r' => {
+                    processor.next_line("\r")?;
                     Ok(StateEnum::new())
                 }
                 '\\' => Ok(self.begin_escaped()),
@@ -130,7 +131,7 @@ impl State<DirectiveState> {
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some('}') if processor.next_char_is('}')? => {
-                if let Some(directive) = Directive::from_string(processor.state_data.as_str()) {
+                if let Some(directive) = Directive::parse(processor.state_data.as_str()) {
                     processor.process_directive(&directive)
                 } else {
                     Err(Error::InvalidDirective {

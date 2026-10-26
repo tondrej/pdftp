@@ -1,5 +1,6 @@
 {{header}}
-{{object catalog}} <<
+{{object catalog}}
+<<
   /Type /Catalog
   /Pages {{ref pages}}
   /Metadata {{ref metadata}}
@@ -10,7 +11,8 @@
 >>
 endobj
 {{include ../common/xmp-pdfa1b.in}}
-{{object outputintent1}} <<
+{{object outputintent1}}
+<<
   /Type /OutputIntent
   /S /GTS_PDFA1
   /Info (Gray Gamma 2.2)
@@ -18,7 +20,8 @@ endobj
   /DestOutputProfile {{ref outputintent1profile}}
 >>
 endobj
-{{object outputintent1profile}} <<
+{{object outputintent1profile}}
+<<
   /Length {{streamlen}}
   /Filter /FlateDecode
   /N 1
@@ -27,14 +30,16 @@ endobj
 {{includeraw ../common/gray-flate.dat}}
 {{endstream}}
 endobj
-{{object pages}} <<
+{{object pages}}
+<<
   /Type /Pages
   /MediaBox [0 0 200 200]
   /Count 1
   /Kids [{{ref page1}}]
 >>
 endobj
-{{object page1}} <<
+{{object page1}}
+<<
   /Type /Page
   /Parent {{ref pages}}
   /Resources <<
@@ -46,8 +51,9 @@ endobj
 >>
 endobj
 {{include ../common/jetbrains-sans.in}}
-{{object page1_contents}} <<
-  {{streamlen}}
+{{object page1_contents}}
+<<
+  /Length {{streamlen}}
 >>
 {{stream}}
 BT
@@ -58,10 +64,11 @@ ET
 {{endstream}}
 endobj
 {{xref}}
-trailer <<
+trailer
+<<
   /Root {{ref catalog}}
   /ID [<5A4DDDC2438C3CA2CFC4B813E5B68C5B><5A4DDDC2438C3CA2CFC4B813E5B68C5B>]
-  {{trailersize}}
+  /Size {{trailersize}}
 >>
 {{startxref}}
 %%EOF
