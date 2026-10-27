@@ -1,7 +1,7 @@
+use crate::processor::Processor;
 use crate::source_file::SourceFile;
 use crate::state::StateEnum;
 use thiserror::Error;
-use crate::processor::Processor;
 
 #[derive(Error, Debug)]
 pub enum Error {

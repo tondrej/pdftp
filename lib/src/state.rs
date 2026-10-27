@@ -128,7 +128,9 @@ impl State<DirectiveState> {
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         match processor.next_char()? {
             Some('}') if processor.next_char_is('}')? => {
-                let directive = processor.state_data.parse()
+                let directive = processor
+                    .state_data
+                    .parse()
                     .map_err(|_| Error::invalid_directive(processor))?;
                 processor.process_directive(&directive)
             }

@@ -227,7 +227,10 @@ impl Processor {
     }
 
     fn process_endif_directive(&mut self) -> Result<(), Error> {
-        let _ = self.conditionals.pop().ok_or(Error::invalid_directive(self))?;
+        let _ = self
+            .conditionals
+            .pop()
+            .ok_or(Error::invalid_directive(self))?;
         self.conditionals_result = self.eval_conditionals();
         Ok(())
     }
@@ -355,7 +358,7 @@ impl Processor {
 
     fn process_object_directive(&mut self, alias: &str) -> Result<(), Error> {
         let offset = self.offset;
-        let handle = alias.parse::<ObjHandle>().map_err(|_| Error::invalid_directive(self))?;
+        let handle = alias.parse().map_err(|_| Error::invalid_directive(self))?;
         let (obj_num, gen_num) = self.ensure_object(&handle, |obj| {
             obj.offset = Some(offset);
             obj.alias = Some(alias.to_string());
@@ -366,7 +369,9 @@ impl Processor {
     }
 
     pub fn process_ref_directive(&mut self, reference: &str) -> Result<(), Error> {
-        let handle = reference.parse::<ObjHandle>().map_err(|_| Error::invalid_reference(self, reference))?;
+        let handle = reference
+            .parse()
+            .map_err(|_| Error::invalid_reference(self, reference))?;
         match handle {
             ObjHandle::Alias(alias) => {
                 let next_obj_num = self.get_max_obj_num() + 1;
@@ -407,7 +412,9 @@ impl Processor {
     }
 
     fn process_startxrefobj_directive(&mut self, reference: &str) -> Result<(), Error> {
-        let handle = reference.parse::<ObjHandle>().map_err(|_| Error::invalid_reference(self, reference))?;
+        let handle = reference
+            .parse()
+            .map_err(|_| Error::invalid_reference(self, reference))?;
         match handle {
             ObjHandle::Alias(alias) => {
                 let next_obj_num = self.get_max_obj_num() + 1;
