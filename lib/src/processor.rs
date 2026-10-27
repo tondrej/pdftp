@@ -140,10 +140,7 @@ impl Processor {
             "\n" => Some(Eol::Lf),
             "\r\n" => Some(Eol::CrLf),
             _ => {
-                return Err(Error::InvalidEol {
-                    source_file: self.source_file.clone(),
-                    eol: eol.to_string(),
-                });
+                return Err(Error::invalid_eol(self, eol));
             }
         };
         for c in eol.chars() {
@@ -219,31 +216,18 @@ impl Processor {
             .fold(0, |max, n| ObjNum::max(max, n.1.obj_num))
     }
 
-    fn peek_mut_conditional(&mut self) -> Result<&mut Conditional, Error> {
-        self.conditionals.last_mut().ok_or({
-            Error::InvalidDirective {
-                source_file: self.source_file.clone(),
-                directive: self.state_data.clone(),
-            }
-        })
-    }
-
-    fn pop_conditional(&mut self) -> Result<Conditional, Error> {
-        self.conditionals.pop().ok_or(Error::InvalidDirective {
-            source_file: self.source_file.clone(),
-            directive: self.state_data.clone(),
-        })
-    }
-
     fn process_else_directive(&mut self) -> Result<(), Error> {
-        let conditional = self.peek_mut_conditional()?;
+        let conditional = match self.conditionals.last_mut() {
+            Some(conditional) => conditional,
+            None => return Err(Error::invalid_directive(self)),
+        };
         conditional.on = false;
         self.conditionals_result = self.eval_conditionals();
         Ok(())
     }
 
     fn process_endif_directive(&mut self) -> Result<(), Error> {
-        let _ = self.pop_conditional()?;
+        let _ = self.conditionals.pop().ok_or(Error::invalid_directive(self))?;
         self.conditionals_result = self.eval_conditionals();
         Ok(())
     }
@@ -268,10 +252,7 @@ impl Processor {
                 self.write_all(ENDSTREAM.as_bytes())?;
                 Ok(())
             }
-            _ => Err(Error::InvalidDirective {
-                source_file: self.source_file.clone(),
-                directive: ENDSTREAM.to_string(),
-            }),
+            _ => Err(Error::invalid_directive(self)),
         }
     }
 
@@ -374,26 +355,20 @@ impl Processor {
 
     fn process_object_directive(&mut self, alias: &str) -> Result<(), Error> {
         let offset = self.offset;
-        match ObjHandle::from_str(alias) {
-            Some(handle) => {
-                let (obj_num, gen_num) = self.ensure_object(&handle, |obj| {
-                    obj.offset = Some(offset);
-                    obj.alias = Some(alias.to_string());
-                });
-                self.write_all(format!("{0} {1} obj", obj_num, gen_num).as_bytes())?;
-                self.object = Some((obj_num, gen_num));
-                Ok(())
-            }
-            _ => Err(Error::InvalidDirective {
-                source_file: self.source_file.clone(),
-                directive: format!("object {0}", alias),
-            }),
-        }
+        let handle = alias.parse::<ObjHandle>().map_err(|_| Error::invalid_directive(self))?;
+        let (obj_num, gen_num) = self.ensure_object(&handle, |obj| {
+            obj.offset = Some(offset);
+            obj.alias = Some(alias.to_string());
+        });
+        self.write_all(format!("{0} {1} obj", obj_num, gen_num).as_bytes())?;
+        self.object = Some((obj_num, gen_num));
+        Ok(())
     }
 
     pub fn process_ref_directive(&mut self, reference: &str) -> Result<(), Error> {
-        match ObjHandle::from_str(reference) {
-            Some(ObjHandle::Alias(alias)) => {
+        let handle = reference.parse::<ObjHandle>().map_err(|_| Error::invalid_reference(self, reference))?;
+        match handle {
+            ObjHandle::Alias(alias) => {
                 let next_obj_num = self.get_max_obj_num() + 1;
                 let (obj_num, gen_num) = {
                     let key = self
@@ -412,7 +387,7 @@ impl Processor {
                 });
                 Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
             }
-            Some(ObjHandle::Id(obj_num, gen_num)) => {
+            ObjHandle::Id(obj_num, gen_num) => {
                 let _ = self.objects.entry((obj_num, gen_num)).or_insert(Obj {
                     obj_num,
                     gen_num,
@@ -423,10 +398,6 @@ impl Processor {
                 });
                 Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
             }
-            None => Err(Error::InvalidReference {
-                source_file: self.source_file.clone(),
-                reference: reference.to_string(),
-            }),
         }
     }
 
@@ -436,8 +407,9 @@ impl Processor {
     }
 
     fn process_startxrefobj_directive(&mut self, reference: &str) -> Result<(), Error> {
-        match ObjHandle::from_str(reference) {
-            Some(ObjHandle::Alias(alias)) => {
+        let handle = reference.parse::<ObjHandle>().map_err(|_| Error::invalid_reference(self, reference))?;
+        match handle {
+            ObjHandle::Alias(alias) => {
                 let next_obj_num = self.get_max_obj_num() + 1;
                 let (obj_num, gen_num) = {
                     let key = self
@@ -458,13 +430,10 @@ impl Processor {
                     Some(offset) => {
                         Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?)
                     }
-                    None => Err(Error::AliasNotFound {
-                        source_file: self.source_file.clone(),
-                        alias: reference.to_string(),
-                    }),
+                    None => Err(Error::alias_not_found(self, reference)),
                 }
             }
-            Some(ObjHandle::Id(obj_num, gen_num)) => {
+            ObjHandle::Id(obj_num, gen_num) => {
                 let obj = self.objects.entry((obj_num, gen_num)).or_insert(Obj {
                     obj_num,
                     gen_num,
@@ -477,16 +446,9 @@ impl Processor {
                     Some(offset) => {
                         Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?)
                     }
-                    None => Err(Error::AliasNotFound {
-                        source_file: self.source_file.clone(),
-                        alias: reference.to_string(),
-                    }),
+                    None => Err(Error::alias_not_found(self, reference)),
                 }
             }
-            None => Err(Error::InvalidReference {
-                source_file: self.source_file.clone(),
-                reference: reference.to_string(),
-            }),
         }
     }
 
@@ -510,10 +472,7 @@ impl Processor {
                 }
                 Ok(())
             }
-            _ => Err(Error::InvalidDirective {
-                source_file: self.source_file.clone(),
-                directive: "stream".to_string(),
-            }),
+            _ => Err(Error::invalid_directive(self)),
         }
     }
 
@@ -525,10 +484,7 @@ impl Processor {
                 }
                 Ok(())
             }
-            _ => Err(Error::InvalidDirective {
-                source_file: self.source_file.clone(),
-                directive: "streamlen".to_string(),
-            }),
+            _ => Err(Error::invalid_directive(self)),
         }
     }
 
@@ -561,10 +517,7 @@ impl Processor {
                 self.write_all(value.as_bytes())?;
                 Ok(())
             }
-            None => Err(Error::VariableNotFound {
-                source_file: self.source_file.clone(),
-                name: name.to_string(),
-            }),
+            None => Err(Error::variable_not_found(self, name)),
         }
     }
 
@@ -604,10 +557,7 @@ impl Processor {
                 self.state_data.clear();
                 Ok(state.end_directive())
             }
-            _ => Err(Error::InvalidState {
-                source_file: self.source_file.clone(),
-                state: self.state.clone(),
-            }),
+            _ => Err(Error::invalid_state(self)),
         }
     }
 

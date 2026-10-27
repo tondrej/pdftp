@@ -1,3 +1,6 @@
+use std::str::FromStr;
+use thiserror::Error;
+
 #[derive(Clone, Debug)]
 pub enum Directive {
     Else,
@@ -37,48 +40,56 @@ pub const TRAILERSIZE: &str = "trailersize";
 pub const VAR: &str = "var";
 pub const XREF: &str = "xref";
 
-impl Directive {
-    pub fn from_str(s: &str) -> Option<Directive> {
+#[derive(Error, Debug)]
+pub enum Error {
+    #[error("Parsing error")]
+    ParsingError,
+}
+
+impl FromStr for Directive {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         let parts = s.split(' ').collect::<Vec<_>>();
         match parts.len() {
             1 => match parts[0] {
-                ELSE => Some(Directive::Else),
-                ENDIF => Some(Directive::EndIf),
-                ENDSTREAM => Some(Directive::EndStream),
-                HEADER => Some(Directive::Header),
-                STARTXREF => Some(Directive::StartXRef),
-                STREAM => Some(Directive::Stream),
-                STREAMLEN => Some(Directive::StreamLen),
-                TRAILER => Some(Directive::Trailer),
-                TRAILERSIZE => Some(Directive::TrailerSize),
-                XREF => Some(Directive::XRef),
-                _ => None,
+                ELSE => Ok(Directive::Else),
+                ENDIF => Ok(Directive::EndIf),
+                ENDSTREAM => Ok(Directive::EndStream),
+                HEADER => Ok(Directive::Header),
+                STARTXREF => Ok(Directive::StartXRef),
+                STREAM => Ok(Directive::Stream),
+                STREAMLEN => Ok(Directive::StreamLen),
+                TRAILER => Ok(Directive::Trailer),
+                TRAILERSIZE => Ok(Directive::TrailerSize),
+                XREF => Ok(Directive::XRef),
+                _ => Err(Error::ParsingError),
             },
             2 => match parts[0] {
-                IF => Some(Directive::If {
+                IF => Ok(Directive::If {
                     expression: parts[1].to_string(),
                 }),
-                INCLUDE => Some(Directive::Include {
+                INCLUDE => Ok(Directive::Include {
                     path: parts[1].to_string(),
                 }),
-                INCLUDERAW => Some(Directive::IncludeRaw {
+                INCLUDERAW => Ok(Directive::IncludeRaw {
                     path: parts[1].to_string(),
                 }),
-                OBJECT => Some(Directive::Object {
+                OBJECT => Ok(Directive::Object {
                     alias: parts[1].to_string(),
                 }),
-                REF => Some(Directive::Reference {
+                REF => Ok(Directive::Reference {
                     alias: parts[1].to_string(),
                 }),
-                STARTXREFOBJ => Some(Directive::StartXRefObj {
+                STARTXREFOBJ => Ok(Directive::StartXRefObj {
                     alias: parts[1].to_string(),
                 }),
-                VAR => Some(Directive::Var {
+                VAR => Ok(Directive::Var {
                     name: parts[1].to_string(),
                 }),
-                _ => None,
+                _ => Err(Error::ParsingError),
             },
-            _ => None,
+            _ => Err(Error::ParsingError),
         }
     }
 }
