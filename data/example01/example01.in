@@ -1,4 +1,4 @@
-{{header}}
+{{header 1.7}}
 {{include catalog.in}}
 {{object pages}} <<
   /Type /Pages
