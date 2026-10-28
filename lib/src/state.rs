@@ -1,8 +1,8 @@
+use crate::Eol;
 use crate::error::Error;
 use crate::processor::Processor;
 use std::fmt::{Display, Formatter};
 use std::marker::PhantomData;
-use crate::Eol;
 
 #[derive(Clone, Debug)]
 pub struct NormalState;
