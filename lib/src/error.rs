@@ -18,11 +18,6 @@ pub enum Error {
         source_file: SourceFile,
         state: StateEnum,
     },
-    #[error("{source_file:?} Invalid directive: {eol:?}")]
-    InvalidEol {
-        source_file: SourceFile,
-        eol: String,
-    },
     #[error("{source_file:?} Invalid directive: {directive:?}")]
     InvalidDirective {
         source_file: SourceFile,
@@ -65,13 +60,6 @@ impl Error {
         Error::InvalidDirective {
             source_file: processor.source_file.clone(),
             directive: processor.state_data.clone(),
-        }
-    }
-
-    pub fn invalid_eol(processor: &Processor, eol: &str) -> Error {
-        Error::InvalidEol {
-            source_file: processor.source_file.clone(),
-            eol: eol.to_string(),
         }
     }
 

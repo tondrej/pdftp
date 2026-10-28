@@ -2,6 +2,7 @@ use crate::error::Error;
 use crate::processor::Processor;
 use std::fmt::{Display, Formatter};
 use std::marker::PhantomData;
+use crate::Eol;
 
 #[derive(Clone, Debug)]
 pub struct NormalState;
@@ -63,15 +64,15 @@ impl State<NormalState> {
         match processor.next_char()? {
             Some(c) => match c {
                 '\n' => {
-                    processor.next_line("\n")?;
+                    processor.next_line(Eol::Lf)?;
                     Ok(StateEnum::new())
                 }
                 '\r' if processor.next_char_is('\n')? => {
-                    processor.next_line("\r\n")?;
+                    processor.next_line(Eol::CrLf)?;
                     Ok(StateEnum::new())
                 }
                 '\r' => {
-                    processor.next_line("\r")?;
+                    processor.next_line(Eol::Cr)?;
                     Ok(StateEnum::new())
                 }
                 '\\' => Ok(self.begin_escaped()),

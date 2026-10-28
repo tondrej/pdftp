@@ -9,6 +9,13 @@ mod state;
 type ObjNum = usize;
 type GenNum = usize;
 
+#[derive(Debug, Copy, Clone)]
+pub enum Eol {
+    Cr,
+    Lf,
+    CrLf,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::processor::Processor;

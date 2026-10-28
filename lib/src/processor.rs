@@ -4,7 +4,7 @@ use crate::error::Error;
 use crate::obj::{Obj, ObjHandle};
 use crate::source_file::SourceFile;
 use crate::state::StateEnum;
-use crate::{GenNum, ObjNum};
+use crate::{Eol, GenNum, ObjNum};
 use char_reader::CharReader;
 use std::collections::HashMap;
 use std::fs::File;
@@ -13,17 +13,10 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 
 pub const HEADER: &[u8] = b"%PDF-1.7\n%\xa0\xf2\xa4\xf4";
 
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 enum Mode {
     ReadInput,
     WriteOutput,
-}
-
-#[derive(Debug)]
-enum Eol {
-    Cr,
-    Lf,
-    CrLf,
 }
 
 pub struct Processor {
@@ -133,15 +126,13 @@ impl Processor {
         self.source_file.next_column();
     }
 
-    pub fn next_line(&mut self, eol: &str) -> Result<(), Error> {
+    pub fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
         self.source_file.next_line();
-        self.last_eol = match eol {
-            "\r" => Some(Eol::Cr),
-            "\n" => Some(Eol::Lf),
-            "\r\n" => Some(Eol::CrLf),
-            _ => {
-                return Err(Error::invalid_eol(self, eol));
-            }
+        self.last_eol = Some(eol);
+        let eol = match eol {
+            Eol::Cr => "\r",
+            Eol::Lf => "\n",
+            Eol::CrLf => "\r\n",
         };
         for c in eol.chars() {
             self.process_char(c)?;
@@ -465,11 +456,11 @@ impl Processor {
                 self.write_all(STREAM.as_bytes())?;
                 match self.next_char()? {
                     Some('\r') if self.next_char_is('\n')? => {
-                        self.next_line("\r\n")?;
+                        self.next_line(Eol::CrLf)?;
                         self.last_eol = None;
                     }
                     Some('\n') => {
-                        self.next_line("\n")?;
+                        self.next_line(Eol::Lf)?;
                         self.last_eol = None;
                     }
                     _ => {}
