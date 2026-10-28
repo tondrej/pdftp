@@ -5,14 +5,13 @@ use crate::obj::Obj;
 use crate::obj_handle::ObjHandle;
 use crate::source_file::SourceFile;
 use crate::state::StateEnum;
+use crate::version::Version;
 use crate::{Eol, GenNum, ObjNum};
 use char_reader::CharReader;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::io::{BufRead, BufReader, BufWriter, Write};
-
-pub const HEADER: &[u8] = b"%PDF-1.7\n%\xa0\xf2\xa4\xf4";
 
 #[derive(Debug, Copy, Clone)]
 enum Mode {
@@ -251,8 +250,10 @@ impl Processor {
         }
     }
 
-    fn process_header_directive(&mut self) -> Result<(), Error> {
-        Ok(self.write_all(HEADER)?)
+    fn process_header_directive(&mut self, version: &Version) -> Result<(), Error> {
+        self.write_all(format!("%PDF-{}.{}\n", version.major, version.minor).as_bytes())?;
+        self.write_all(b"%\xa0\xf2\xa4\xf4")?;
+        Ok(())
     }
 
     fn process_if_directive(&mut self, expression: &String) -> Result<(), Error> {
@@ -536,7 +537,7 @@ impl Processor {
                     Directive::Else => self.process_else_directive()?,
                     Directive::EndIf => self.process_endif_directive()?,
                     Directive::EndStream => self.process_endstream_directive()?,
-                    Directive::Header => self.process_header_directive()?,
+                    Directive::Header { version } => self.process_header_directive(version)?,
                     Directive::If { expression } => self.process_if_directive(expression)?,
                     Directive::Include { path } => self.process_include_directive(path)?,
                     Directive::IncludeRaw { path } => self.process_includeraw_directive(path)?,

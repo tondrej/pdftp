@@ -1,3 +1,4 @@
+use crate::version::Version;
 use std::str::FromStr;
 use thiserror::Error;
 
@@ -6,7 +7,7 @@ pub enum Directive {
     Else,
     EndIf,
     EndStream,
-    Header,
+    Header { version: Version },
     If { expression: String },
     Include { path: String },
     IncludeRaw { path: String },
@@ -56,7 +57,9 @@ impl FromStr for Directive {
                 ELSE => Ok(Directive::Else),
                 ENDIF => Ok(Directive::EndIf),
                 ENDSTREAM => Ok(Directive::EndStream),
-                HEADER => Ok(Directive::Header),
+                HEADER => Ok(Directive::Header {
+                    version: Version::default(),
+                }),
                 STARTXREF => Ok(Directive::StartXRef),
                 STREAM => Ok(Directive::Stream),
                 STREAMLEN => Ok(Directive::StreamLen),
@@ -66,6 +69,7 @@ impl FromStr for Directive {
                 _ => Err(Error::ParsingError),
             },
             2 => match parts[0] {
+                HEADER if let Ok(version) = parts[1].parse() => Ok(Directive::Header { version }),
                 IF => Ok(Directive::If {
                     expression: parts[1].to_string(),
                 }),

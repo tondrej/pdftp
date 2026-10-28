@@ -6,6 +6,7 @@ mod obj_handle;
 pub mod processor;
 mod source_file;
 mod state;
+mod version;
 
 type ObjNum = usize;
 type GenNum = usize;
@@ -28,7 +29,7 @@ mod tests {
             "../data/example01/test_output.pdf",
             Some(vec![
                 ("cat_ver".to_string(), "1.7".to_string()),
-                ("description".to_string(), "bla".to_string()),
+                ("description".to_string(), "Test".to_string()),
             ]),
         )
         .unwrap();
