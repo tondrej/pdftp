@@ -1,4 +1,5 @@
 use crate::version::Version;
+use std::path::PathBuf;
 use std::str::FromStr;
 use thiserror::Error;
 
@@ -9,8 +10,8 @@ pub enum Directive {
     EndStream,
     Header { version: Version },
     If { name: String },
-    Include { path: String },
-    IncludeRaw { path: String },
+    Include { path: PathBuf },
+    IncludeRaw { path: PathBuf },
     Object { alias: String },
     Reference { alias: String },
     StartXRef,
@@ -74,10 +75,10 @@ impl FromStr for Directive {
                     name: parts[1].to_string(),
                 }),
                 INCLUDE => Ok(Directive::Include {
-                    path: parts[1].to_string(),
+                    path: PathBuf::from(parts[1]),
                 }),
                 INCLUDERAW => Ok(Directive::IncludeRaw {
-                    path: parts[1].to_string(),
+                    path: PathBuf::from(parts[1]),
                 }),
                 OBJECT => Ok(Directive::Object {
                     alias: parts[1].to_string(),

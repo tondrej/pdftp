@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::path::Path;
 
 #[derive(Debug, Copy, Clone)]
 enum Mode {
@@ -62,12 +63,12 @@ impl Write for Processor {
 }
 
 impl Processor {
-    pub fn new(
-        input_path: &str,
-        output_path: &str,
+    pub fn new<P: AsRef<Path>, Q: AsRef<Path>>(
+        input_path: P,
+        output_path: Q,
         variables: Option<Vec<(String, String)>>,
     ) -> Result<Self, Error> {
-        let reader = CharReader::new(BufReader::new(File::open(input_path)?));
+        let reader = CharReader::new(BufReader::new(File::open(&input_path)?));
         let writer = BufWriter::new(File::create(output_path)?);
         Ok(Self {
             readers: vec![reader],
@@ -79,16 +80,13 @@ impl Processor {
             object: None,
             aliases: HashMap::new(),
             variables: match variables {
-                Some(variables) => variables
-                    .iter()
-                    .map(|(name, value)| (String::from(name), String::from(value)))
-                    .collect(),
+                Some(variables) => variables.iter().cloned().collect(),
                 None => HashMap::new(),
             },
             state: StateEnum::new(),
             state_offset: 0,
             state_data: String::with_capacity(255),
-            source_file: SourceFile::new(input_path),
+            source_file: SourceFile::new(input_path)?,
             offset: 0,
             xref_offset: 0,
             last_eol: None,
@@ -265,28 +263,46 @@ impl Processor {
         Ok(())
     }
 
-    fn process_include_directive(&mut self, path: &str) -> Result<(), Error> {
-        let path = self.source_file.resolve_path(path)?;
+    fn save_context(&mut self) -> Result<(SourceFile, StateEnum, String), Error> {
         let save_source_file = self.source_file.clone();
         let save_state = self.state.clone();
         let save_state_data = self.state_data.clone();
 
-        self.source_file = SourceFile::new(&path);
-        self.readers
-            .push(CharReader::new(BufReader::new(File::open(path)?)));
+        Ok((save_source_file, save_state, save_state_data))
+    }
+
+    fn init_context<P: AsRef<Path>>(&mut self, path: &P) -> Result<(), Error> {
+        self.source_file = SourceFile::new(self.source_file.resolve_path(path)?)?;
+        self.readers.push(CharReader::new(BufReader::new(File::open(
+            &self.source_file.path,
+        )?)));
         self.state = StateEnum::new();
         self.state_data.clear();
-        self.process()?;
+        Ok(())
+    }
 
+    fn restore_context(
+        &mut self,
+        save_source_file: SourceFile,
+        save_state: StateEnum,
+        save_state_data: String,
+    ) {
         self.state_data = save_state_data;
         self.state = save_state;
         self.readers.pop();
         self.source_file = save_source_file;
+    }
 
+    fn process_include_directive<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
+        let (save_source_file, save_state, save_state_data) = self.save_context()?;
+
+        self.init_context(&path)?;
+        self.process()?;
+        self.restore_context(save_source_file, save_state, save_state_data);
         Ok(())
     }
 
-    fn process_includeraw_directive(&mut self, path: &str) -> Result<(), Error> {
+    fn process_includeraw_directive<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
         let path = self.source_file.resolve_path(path)?;
         let file = File::open(path)?;
         match self.mode {
@@ -581,7 +597,7 @@ impl Processor {
 
     fn reset(&mut self, mode: Mode) -> Result<(), Error> {
         self.readers = vec![CharReader::new(BufReader::new(File::open(
-            self.source_file.path.as_str(),
+            &self.source_file.path,
         )?))];
         self.mode = mode;
         self.state = StateEnum::new();
