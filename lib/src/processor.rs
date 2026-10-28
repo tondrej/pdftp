@@ -20,22 +20,22 @@ enum Mode {
 }
 
 pub struct Processor {
-    readers: Vec<CharReader<BufReader<File>>>,
-    writer: BufWriter<File>,
-    mode: Mode,
+    aliases: HashMap<String, (ObjNum, GenNum)>,
     conditionals: Vec<Conditional>,
     conditionals_result: bool,
-    pub aliases: HashMap<String, (ObjNum, GenNum)>,
-    pub objects: HashMap<(ObjNum, GenNum), Obj>,
-    object: Option<(ObjNum, GenNum)>,
-    variables: HashMap<String, String>,
-    pub(crate) state_offset: usize,
-    pub(crate) state_data: String,
-    pub(crate) state: StateEnum,
-    pub source_file: SourceFile,
-    pub offset: usize,
-    pub xref_offset: usize,
     last_eol: Option<Eol>,
+    mode: Mode,
+    object: Option<(ObjNum, GenNum)>,
+    objects: HashMap<(ObjNum, GenNum), Obj>,
+    readers: Vec<CharReader<BufReader<File>>>,
+    variables: HashMap<String, String>,
+    writer: BufWriter<File>,
+    xref_offset: usize,
+    pub(crate) offset: usize,
+    pub(crate) source_file: SourceFile,
+    pub(crate) state: StateEnum,
+    pub(crate) state_data: String,
+    pub(crate) state_offset: usize,
 }
 
 impl Write for Processor {
@@ -587,5 +587,13 @@ impl Processor {
         self.source_file.column = 0;
         self.offset = 0;
         Ok(())
+    }
+
+    pub fn objects(&self) -> impl Iterator<Item = &Obj> {
+        self.objects.values()
+    }
+
+    pub fn variables(&self) -> impl Iterator<Item = (&String, &String)> {
+        self.variables.iter()
     }
 }

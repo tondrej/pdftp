@@ -7,12 +7,7 @@ use args::Args;
 
 fn show_results(processor: &Processor) {
     eprintln!();
-    eprintln!(
-        "line {:?}, column {:?}",
-        processor.source_file.line, processor.source_file.column
-    );
-    eprintln!("offset {:?}", processor.offset);
-    let mut objects = processor.objects.values().collect::<Vec<_>>();
+    let mut objects = processor.objects().collect::<Vec<_>>();
     objects.sort_by_key(|&obj| obj.obj_num);
     for obj in objects {
         eprintln!("{:?}", obj);
