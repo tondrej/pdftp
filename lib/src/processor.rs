@@ -1,7 +1,8 @@
 use crate::conditional::Conditional;
 use crate::directive::{Directive, ENDSTREAM, STREAM};
 use crate::error::Error;
-use crate::obj::{Obj, ObjHandle};
+use crate::obj::Obj;
+use crate::obj_handle::ObjHandle;
 use crate::source_file::SourceFile;
 use crate::state::StateEnum;
 use crate::{Eol, GenNum, ObjNum};

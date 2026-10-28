@@ -54,7 +54,7 @@ impl StateEnum {
             StateEnum::Normal(state) => state.advance(processor),
             StateEnum::Escaped(state) => state.advance(processor),
             StateEnum::Directive(state) => state.advance(processor),
-            StateEnum::Finished(state) => state.advance(processor),
+            StateEnum::Finished(_state) => Err(Error::Finished),
         }
     }
 }
@@ -147,11 +147,5 @@ impl State<DirectiveState> {
 
     pub fn end_directive(&self) -> StateEnum {
         StateEnum::new()
-    }
-}
-
-impl State<FinishedState> {
-    pub fn advance(&self, _processor: &mut Processor) -> Result<StateEnum, Error> {
-        Err(Error::Finished)
     }
 }

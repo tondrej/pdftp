@@ -2,6 +2,7 @@ mod conditional;
 mod directive;
 pub mod error;
 mod obj;
+mod obj_handle;
 pub mod processor;
 mod source_file;
 mod state;
