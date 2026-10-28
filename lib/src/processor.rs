@@ -256,9 +256,9 @@ impl Processor {
         Ok(())
     }
 
-    fn process_if_directive(&mut self, expression: &String) -> Result<(), Error> {
+    fn process_if_directive(&mut self, name: &str) -> Result<(), Error> {
         self.conditionals.push(Conditional {
-            name: String::from(expression),
+            name: name.to_string(),
             on: true,
         });
         self.conditionals_result = self.eval_conditionals();
@@ -538,7 +538,7 @@ impl Processor {
                     Directive::EndIf => self.process_endif_directive()?,
                     Directive::EndStream => self.process_endstream_directive()?,
                     Directive::Header { version } => self.process_header_directive(version)?,
-                    Directive::If { expression } => self.process_if_directive(expression)?,
+                    Directive::If { name } => self.process_if_directive(name)?,
                     Directive::Include { path } => self.process_include_directive(path)?,
                     Directive::IncludeRaw { path } => self.process_includeraw_directive(path)?,
                     Directive::Object { alias } => self.process_object_directive(alias)?,

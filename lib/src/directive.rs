@@ -8,7 +8,7 @@ pub enum Directive {
     EndIf,
     EndStream,
     Header { version: Version },
-    If { expression: String },
+    If { name: String },
     Include { path: String },
     IncludeRaw { path: String },
     Object { alias: String },
@@ -71,7 +71,7 @@ impl FromStr for Directive {
             2 => match parts[0] {
                 HEADER if let Ok(version) = parts[1].parse() => Ok(Directive::Header { version }),
                 IF => Ok(Directive::If {
-                    expression: parts[1].to_string(),
+                    name: parts[1].to_string(),
                 }),
                 INCLUDE => Ok(Directive::Include {
                     path: parts[1].to_string(),
