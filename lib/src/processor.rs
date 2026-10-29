@@ -392,47 +392,13 @@ impl Processor {
         let handle = reference
             .parse()
             .map_err(|_| Error::invalid_reference(self, reference))?;
-        match handle {
-            ObjHandle::Alias(alias) => {
-                let next_obj_num = self.get_max_obj_num() + 1;
-                let (obj_num, gen_num) = {
-                    let key = self
-                        .aliases
-                        .entry(alias.clone())
-                        .or_insert((next_obj_num, 0));
-                    (key.0, key.1)
-                };
-                let obj = self.objects.entry((obj_num, gen_num)).or_insert(Obj {
-                    obj_num,
-                    gen_num,
-                    offset: None,
-                    alias: Some(alias),
-                    stream_offset: None,
-                    stream_len: None,
-                });
-                match obj.offset {
-                    Some(offset) => {
-                        Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?)
-                    }
-                    None => Err(Error::alias_not_found(self, reference)),
-                }
-            }
-            ObjHandle::Id(obj_num, gen_num) => {
-                let obj = self.objects.entry((obj_num, gen_num)).or_insert(Obj {
-                    obj_num,
-                    gen_num,
-                    offset: None,
-                    alias: None,
-                    stream_offset: None,
-                    stream_len: None,
-                });
-                match obj.offset {
-                    Some(offset) => {
-                        Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?)
-                    }
-                    None => Err(Error::alias_not_found(self, reference)),
-                }
-            }
+        let (obj_num, gen_num) = self.ensure_object(&handle, |_| {});
+        if let Some(obj) = self.objects.get(&(obj_num, gen_num))
+            && let Some(offset) = obj.offset
+        {
+            Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?)
+        } else {
+            Err(Error::alias_not_found(self, reference))
         }
     }
 
