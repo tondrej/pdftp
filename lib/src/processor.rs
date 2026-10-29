@@ -353,7 +353,7 @@ impl Processor {
                 let mut obj = Obj {
                     obj_num,
                     gen_num,
-                    offset: Some(self.offset),
+                    offset: None,
                     alias,
                     stream_offset: None,
                     stream_len: None,
@@ -369,7 +369,6 @@ impl Processor {
         let handle = alias.parse().map_err(|_| Error::invalid_directive(self))?;
         let (obj_num, gen_num) = self.ensure_object(&handle, |obj| {
             obj.offset = Some(offset);
-            obj.alias = Some(alias.to_string());
         });
         self.write_all(format!("{0} {1} obj", obj_num, gen_num).as_bytes())?;
         self.object = Some((obj_num, gen_num));
@@ -380,38 +379,8 @@ impl Processor {
         let handle = reference
             .parse()
             .map_err(|_| Error::invalid_reference(self, reference))?;
-        match handle {
-            ObjHandle::Alias(alias) => {
-                let next_obj_num = self.get_max_obj_num() + 1;
-                let (obj_num, gen_num) = {
-                    let key = self
-                        .aliases
-                        .entry(alias.clone())
-                        .or_insert((next_obj_num, 0));
-                    (key.0, key.1)
-                };
-                let _ = self.objects.entry((obj_num, gen_num)).or_insert(Obj {
-                    obj_num,
-                    gen_num,
-                    offset: None,
-                    alias: Some(alias),
-                    stream_offset: None,
-                    stream_len: None,
-                });
-                Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
-            }
-            ObjHandle::Id(obj_num, gen_num) => {
-                let _ = self.objects.entry((obj_num, gen_num)).or_insert(Obj {
-                    obj_num,
-                    gen_num,
-                    offset: None,
-                    alias: None,
-                    stream_offset: None,
-                    stream_len: None,
-                });
-                Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
-            }
-        }
+        let (obj_num, gen_num) = self.ensure_object(&handle, |_| {});
+        Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
     }
 
     fn process_startxref_directive(&mut self) -> Result<(), Error> {
