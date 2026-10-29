@@ -102,8 +102,8 @@ impl Processor {
     }
 
     pub fn peek_char_is(&mut self, chars: &[char]) -> Result<bool, Error> {
-        if let Some(c1) = self.peek_char()? {
-            Ok(chars.contains(&c1))
+        if let Some(c) = self.peek_char()? {
+            Ok(chars.contains(&c))
         } else {
             Ok(false)
         }
