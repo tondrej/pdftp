@@ -101,10 +101,11 @@ impl Processor {
         Ok(self.mut_reader().peek_char()?)
     }
 
-    pub fn peek_char_is(&mut self, c: char) -> Result<bool, Error> {
-        match self.peek_char()? {
-            Some(p) if p == c => Ok(true),
-            _ => Ok(false),
+    pub fn peek_char_is(&mut self, chars: &[char]) -> Result<bool, Error> {
+        if let Some(c1) = self.peek_char()? {
+            Ok(chars.contains(&c1))
+        } else {
+            Ok(false)
         }
     }
 
@@ -112,12 +113,12 @@ impl Processor {
         Ok(self.mut_reader().next_char()?)
     }
 
-    pub fn next_char_is(&mut self, c: char) -> Result<bool, Error> {
-        let peek = self.peek_char_is(c)?;
-        if peek {
+    pub fn next_char_is(&mut self, chars: &[char]) -> Result<bool, Error> {
+        let result = self.peek_char_is(chars)?;
+        if result {
             self.next_char()?;
         }
-        Ok(peek)
+        Ok(result)
     }
 
     pub fn next_column(&mut self) {
@@ -237,7 +238,7 @@ impl Processor {
                     && let Some(stream_offset) = obj.stream_offset
                     && obj.stream_len.is_none()
                 {
-                    let stream_len = self.offset - stream_offset - eol_size;
+                    let stream_len = (self.offset - stream_offset).saturating_sub(eol_size);
                     obj.stream_len = Some(stream_len);
                     self.offset += format!("{}", stream_len).len();
                 }
@@ -406,16 +407,20 @@ impl Processor {
         match self.object {
             Some((obj_num, gen_num)) => {
                 self.write_all(STREAM.as_bytes())?;
-                match self.next_char()? {
-                    Some('\r') if self.next_char_is('\n')? => {
-                        self.next_line(Eol::CrLf)?;
-                        self.last_eol = None;
+                if self.peek_char_is(&['\r', '\n'])? {
+                    match self.next_char()? {
+                        Some('\r') if self.next_char_is(&['\n'])? => {
+                            self.next_line(Eol::CrLf)?;
+                        }
+                        Some('\r') => {
+                            self.next_line(Eol::Cr)?;
+                        }
+                        Some('\n') => {
+                            self.next_line(Eol::Lf)?;
+                        }
+                        _ => {}
                     }
-                    Some('\n') => {
-                        self.next_line(Eol::Lf)?;
-                        self.last_eol = None;
-                    }
-                    _ => {}
+                    self.last_eol = None;
                 }
                 if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num)) {
                     obj.stream_offset = Some(self.offset);

@@ -67,7 +67,7 @@ impl State<NormalState> {
                     processor.next_line(Eol::Lf)?;
                     Ok(StateEnum::new())
                 }
-                '\r' if processor.next_char_is('\n')? => {
+                '\r' if processor.next_char_is(&['\n'])? => {
                     processor.next_line(Eol::CrLf)?;
                     Ok(StateEnum::new())
                 }
@@ -76,7 +76,7 @@ impl State<NormalState> {
                     Ok(StateEnum::new())
                 }
                 '\\' => Ok(self.begin_escaped()),
-                '{' if processor.next_char_is('{')? => {
+                '{' if processor.next_char_is(&['{'])? => {
                     processor.state_offset = processor.offset;
                     Ok(self.begin_directive())
                 }
@@ -128,7 +128,7 @@ impl State<EscapedState> {
 impl State<DirectiveState> {
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         match processor.next_char()? {
-            Some('}') if processor.next_char_is('}')? => {
+            Some('}') if processor.next_char_is(&['}'])? => {
                 let directive = processor
                     .state_data
                     .parse()
