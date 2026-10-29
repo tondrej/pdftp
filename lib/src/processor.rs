@@ -271,11 +271,11 @@ impl Processor {
         Ok((save_source_file, save_state, save_state_data))
     }
 
-    fn init_context<P: AsRef<Path>>(&mut self, path: &P) -> Result<(), Error> {
-        self.source_file = SourceFile::new(self.source_file.resolve_path(path)?)?;
+    fn init_context<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
         self.readers.push(CharReader::new(BufReader::new(File::open(
             &self.source_file.path,
         )?)));
+        self.source_file = SourceFile::new(self.source_file.resolve_path(path)?)?;
         self.state = StateEnum::new();
         self.state_data.clear();
         Ok(())
@@ -289,14 +289,13 @@ impl Processor {
     ) {
         self.state_data = save_state_data;
         self.state = save_state;
-        self.readers.pop();
         self.source_file = save_source_file;
+        self.readers.pop();
     }
 
     fn process_include_directive<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
         let (save_source_file, save_state, save_state_data) = self.save_context()?;
-
-        self.init_context(&path)?;
+        self.init_context(path)?;
         self.process()?;
         self.restore_context(save_source_file, save_state, save_state_data);
         Ok(())
