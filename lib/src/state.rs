@@ -112,10 +112,13 @@ impl State<NormalState> {
 impl State<EscapedState> {
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         match processor.next_char()? {
-            Some(c) => {
-                processor.process_char(c)?;
+            Some('\n') => {
+                while let Some(' ') = processor.peek_char()? {
+                    processor.next_char()?;
+                }
                 Ok(self.end_escape())
             }
+            Some(_) => Ok(self.end_escape()),
             None => Err(Error::eof(processor)),
         }
     }

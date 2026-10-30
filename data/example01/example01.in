@@ -1,38 +1,38 @@
 {{header 1.7}}
 {{include catalog.in}}
-{{object pages}} <<
-  /Type /Pages
-  /MediaBox [0 0 200 200]
-  /Count 1
-  /Kids [{{ref page1}}]
->>
+{{object pages}} << \
+  /Type /Pages \
+  /MediaBox [0 0 200 200] \
+  /Count 1 \
+  /Kids [{{ref page1}}] \
+>> \
 endobj
-{{object page1}} <<
-  /Type /Page
-  /Parent {{ref pages}}
-  /Resources <<
-    /Font <<
-      /F1 {{ref font1}}
-      /F2 {{ref font2}}
-    >>
-  >>
-  /Contents {{ref page1_contents}}
->>
+{{object page1}} << \
+  /Type /Page \
+  /Parent {{ref pages}} \
+  /Resources << \
+    /Font << \
+      /F1 {{ref font1}} \
+      /F2 {{ref font2}} \
+    >> \
+  >> \
+  /Contents {{ref page1_contents}} \
+>> \
 endobj
-{{object font1}} <<
-  /Type /Font
-  /Subtype /Type1
-  /BaseFont /Times-Roman
->>
+{{object font1}} << \
+  /Type /Font \
+  /Subtype /Type1 \
+  /BaseFont /Times-Roman \
+>> \
 endobj
-{{object font2}} <<
-  /Type /Font
-  /Subtype /Type1
-  /BaseFont /Helvetica
->>
+{{object font2}} << \
+  /Type /Font \
+  /Subtype /Type1 \
+  /BaseFont /Helvetica \
+>> \
 endobj
-{{object page1_contents}} <<
-  /Length {{streamlen}}
+{{object page1_contents}} << \
+  /Length {{streamlen}} \
 >>
 {{stream}}
 BT
