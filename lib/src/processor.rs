@@ -525,25 +525,12 @@ impl Processor {
         Ok(())
     }
 
-    #[cfg(debug_assertions)]
-    fn sorted_objects(&self) -> Vec<&Obj> {
-        let mut objects = self.objects().collect::<Vec<_>>();
-        objects.sort_by_key(|obj| (obj.obj_num, obj.gen_num));
-        objects
-    }
-
     pub fn execute(&mut self) -> Result<(), Error> {
         self.reset(Pass::First)?;
         self.process()?;
 
-        #[cfg(debug_assertions)]
-        dbg!(self.sorted_objects());
-
         self.reset(Pass::Second)?;
         self.process()?;
-
-        #[cfg(debug_assertions)]
-        dbg!(self.sorted_objects());
 
         Ok(())
     }
