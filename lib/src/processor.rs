@@ -15,9 +15,9 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 
 #[derive(Debug, Copy, Clone)]
-enum Mode {
-    ReadInput,
-    WriteOutput,
+enum Pass {
+    First,
+    Second,
 }
 
 pub struct Processor {
@@ -25,7 +25,7 @@ pub struct Processor {
     conditionals: Vec<Conditional>,
     conditionals_result: bool,
     last_eol: Option<Eol>,
-    mode: Mode,
+    pass: Pass,
     object: Option<(ObjNum, GenNum)>,
     objects: HashMap<(ObjNum, GenNum), Obj>,
     readers: Vec<CharReader<BufReader<File>>>,
@@ -41,12 +41,12 @@ pub struct Processor {
 
 impl Write for Processor {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        match self.mode {
-            Mode::ReadInput => {
+        match self.pass {
+            Pass::First => {
                 self.offset += buf.len();
                 Ok(buf.len())
             }
-            Mode::WriteOutput => {
+            Pass::Second => {
                 let result = self.writer.write(buf)?;
                 self.offset += result;
                 Ok(result)
@@ -55,9 +55,9 @@ impl Write for Processor {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        match self.mode {
-            Mode::ReadInput => Ok(()),
-            Mode::WriteOutput => self.writer.flush(),
+        match self.pass {
+            Pass::First => Ok(()),
+            Pass::Second => self.writer.flush(),
         }
     }
 }
@@ -68,12 +68,11 @@ impl Processor {
         output_path: Q,
         variables: Option<Vec<(String, String)>>,
     ) -> Result<Self, Error> {
-        let reader = CharReader::new(BufReader::new(File::open(&input_path)?));
         let writer = BufWriter::new(File::create(output_path)?);
         Ok(Self {
-            readers: vec![reader],
+            readers: vec![],
             writer,
-            mode: Mode::ReadInput,
+            pass: Pass::First,
             conditionals: vec![],
             conditionals_result: true,
             objects: HashMap::new(),
@@ -273,12 +272,12 @@ impl Processor {
     }
 
     fn init_context<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
-        self.readers.push(CharReader::new(BufReader::new(File::open(
-            &self.source_file.path,
-        )?)));
         self.source_file = SourceFile::new(self.source_file.resolve_path(path)?)?;
         self.state = StateEnum::new();
         self.state_data.clear();
+        self.readers.push(CharReader::new(BufReader::new(File::open(
+            &self.source_file.path,
+        )?)));
         Ok(())
     }
 
@@ -305,11 +304,11 @@ impl Processor {
     fn process_includeraw_directive<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
         let path = self.source_file.resolve_path(path)?;
         let file = File::open(path)?;
-        match self.mode {
-            Mode::ReadInput => {
+        match self.pass {
+            Pass::First => {
                 self.offset += file.metadata()?.len() as usize;
             }
-            Mode::WriteOutput => {
+            Pass::Second => {
                 let mut reader = BufReader::new(file);
                 loop {
                     let len = {
@@ -526,19 +525,34 @@ impl Processor {
         Ok(())
     }
 
-    pub fn execute(&mut self) -> Result<(), Error> {
-        self.mode = Mode::ReadInput;
-        self.process()?;
-
-        self.reset(Mode::WriteOutput)?;
-        self.process()
+    #[cfg(debug_assertions)]
+    fn sorted_objects(&self) -> Vec<&Obj> {
+        let mut objects = self.objects().collect::<Vec<_>>();
+        objects.sort_by_key(|obj| (obj.obj_num, obj.gen_num));
+        objects
     }
 
-    fn reset(&mut self, mode: Mode) -> Result<(), Error> {
+    pub fn execute(&mut self) -> Result<(), Error> {
+        self.reset(Pass::First)?;
+        self.process()?;
+
+        #[cfg(debug_assertions)]
+        dbg!(self.sorted_objects());
+
+        self.reset(Pass::Second)?;
+        self.process()?;
+
+        #[cfg(debug_assertions)]
+        dbg!(self.sorted_objects());
+
+        Ok(())
+    }
+
+    fn reset(&mut self, mode: Pass) -> Result<(), Error> {
         self.readers = vec![CharReader::new(BufReader::new(File::open(
             &self.source_file.path,
         )?))];
-        self.mode = mode;
+        self.pass = mode;
         self.state = StateEnum::new();
         self.source_file.line = 0;
         self.source_file.column = 0;

@@ -5,9 +5,7 @@
   /Pages {{ref pages}}
   /Metadata {{ref metadata}}
   /OutputIntents [{{ref outputintent1}}]
-  {{if cat_ver}}
-  /Version /{{var cat_ver}}
-  {{endif}}
+  {{if cat_ver}}/Version /{{var cat_ver}}{{endif}}
 >>
 endobj
 {{include ../common/xmp-pdfa1b.in}}
