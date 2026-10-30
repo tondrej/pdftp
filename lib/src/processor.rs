@@ -181,7 +181,10 @@ impl Processor {
     pub fn eval_conditionals(&self) -> bool {
         self.conditionals
             .iter()
-            .all(|c| c.on == self.variables.contains_key(&c.name))
+            .all(|c| c.on == self.variables.contains_key(&c.name) && match c.value.as_ref() {
+                Some(value) => self.variables[&c.name].eq(value),
+                None => true,
+            })
     }
 
     pub fn process_char(&mut self, c: char) -> Result<(), Error> {
@@ -254,9 +257,10 @@ impl Processor {
         Ok(())
     }
 
-    fn process_if_directive(&mut self, name: &str) -> Result<(), Error> {
+    fn process_if_directive(&mut self, name: &str, value: Option<&str>) -> Result<(), Error> {
         self.conditionals.push(Conditional {
             name: name.to_string(),
+            value: value.map(|v| v.to_string()),
             on: true,
         });
         self.conditionals_result = self.eval_conditionals();
@@ -481,18 +485,30 @@ impl Processor {
     }
 
     pub fn process_directive(&mut self, directive: &Directive) -> Result<StateEnum, Error> {
+        let state = self.state.clone();
         if !self.conditionals_result {
-            return Ok(self.state.clone());
+            return match state {
+                StateEnum::Directive(state) => {
+                    match directive {
+                        Directive::Else => self.process_else_directive()?,
+                        Directive::EndIf => self.process_endif_directive()?,
+                        _ => {},
+                    }
+                    self.state_data.clear();
+                    Ok(state.end_directive())
+                },
+                _ => Err(Error::invalid_state(self)),
+            }
         }
 
-        match self.state.clone() {
+        match state {
             StateEnum::Directive(state) => {
                 match directive {
                     Directive::Else => self.process_else_directive()?,
                     Directive::EndIf => self.process_endif_directive()?,
                     Directive::EndStream => self.process_endstream_directive()?,
                     Directive::Header { version } => self.process_header_directive(version)?,
-                    Directive::If { name } => self.process_if_directive(name)?,
+                    Directive::If { name, value } => self.process_if_directive(name, value.as_ref().map(|v| v.as_str()))?,
                     Directive::Include { path } => self.process_include_directive(path)?,
                     Directive::IncludeRaw { path } => self.process_includeraw_directive(path)?,
                     Directive::Object { alias } => self.process_object_directive(alias)?,
