@@ -179,12 +179,13 @@ impl Processor {
     }
 
     pub fn eval_conditionals(&self) -> bool {
-        self.conditionals
-            .iter()
-            .all(|c| c.on == self.variables.contains_key(&c.name) && match c.value.as_ref() {
-                Some(value) => self.variables[&c.name].eq(value),
-                None => true,
-            })
+        self.conditionals.iter().all(|c| {
+            c.on == self.variables.contains_key(&c.name)
+                && match c.value.as_ref() {
+                    Some(value) => self.variables[&c.name].eq(value),
+                    None => true,
+                }
+        })
     }
 
     pub fn process_char(&mut self, c: char) -> Result<(), Error> {
@@ -206,6 +207,19 @@ impl Processor {
         self.objects
             .iter()
             .fold(0, |max, n| ObjNum::max(max, n.1.obj_num))
+    }
+
+    fn process_def_directive(&mut self, name: &str, value: Option<&str>) -> Result<(), Error> {
+        self.variables
+            .entry(name.to_string())
+            .and_modify(|v| {
+                if let Some(value) = value {
+                    *v = value.to_string();
+                }
+            })
+            .or_insert(value.unwrap_or("").to_string());
+        self.conditionals_result = self.eval_conditionals();
+        Ok(())
     }
 
     fn process_else_directive(&mut self) -> Result<(), Error> {
@@ -469,6 +483,12 @@ impl Processor {
         Ok(())
     }
 
+    fn process_undef_directive(&mut self, name: &str) -> Result<(), Error> {
+        self.variables.remove(name);
+        self.conditionals_result = self.eval_conditionals();
+        Ok(())
+    }
+
     fn process_var_directive(&mut self, name: &str) -> Result<(), Error> {
         match self.get_variable(name) {
             Some(value) => {
@@ -492,23 +512,28 @@ impl Processor {
                     match directive {
                         Directive::Else => self.process_else_directive()?,
                         Directive::EndIf => self.process_endif_directive()?,
-                        _ => {},
+                        _ => {}
                     }
                     self.state_data.clear();
                     Ok(state.end_directive())
-                },
+                }
                 _ => Err(Error::invalid_state(self)),
-            }
+            };
         }
 
         match state {
             StateEnum::Directive(state) => {
                 match directive {
+                    Directive::Def { name, value } => {
+                        self.process_def_directive(name, value.as_ref().map(|v| v.as_str()))?
+                    }
                     Directive::Else => self.process_else_directive()?,
                     Directive::EndIf => self.process_endif_directive()?,
                     Directive::EndStream => self.process_endstream_directive()?,
                     Directive::Header { version } => self.process_header_directive(version)?,
-                    Directive::If { name, value } => self.process_if_directive(name, value.as_ref().map(|v| v.as_str()))?,
+                    Directive::If { name, value } => {
+                        self.process_if_directive(name, value.as_ref().map(|v| v.as_str()))?
+                    }
                     Directive::Include { path } => self.process_include_directive(path)?,
                     Directive::IncludeRaw { path } => self.process_includeraw_directive(path)?,
                     Directive::Object { alias } => self.process_object_directive(alias)?,
@@ -521,6 +546,7 @@ impl Processor {
                     Directive::StreamLen => self.process_streamlen_directive()?,
                     Directive::Trailer => self.process_trailer_directive()?,
                     Directive::TrailerSize => self.process_trailersize_directive()?,
+                    Directive::Undef { name } => self.process_undef_directive(name)?,
                     Directive::Var { name } => self.process_var_directive(name)?,
                     Directive::XRef => self.process_xref_directive()?,
                 }

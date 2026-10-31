@@ -1,6 +1,7 @@
+{{if cat_ver}}{{else}}{{def cat_ver 1.7}}{{endif}}\
 {{object catalog}} << \
   /Type /Catalog \
   /Pages {{ref pages}} \
-  {{if cat_ver 1.7}}/Version /{{var cat_ver}}{{endif}} \
+  {{if cat_ver}}/Version /{{var cat_ver}}{{endif}} \
 >> \
 endobj

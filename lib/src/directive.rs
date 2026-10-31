@@ -5,6 +5,7 @@ use thiserror::Error;
 
 #[derive(Clone, Debug)]
 pub enum Directive {
+    Def { name: String, value: Option<String> },
     Else,
     EndIf,
     EndStream,
@@ -20,10 +21,12 @@ pub enum Directive {
     StreamLen,
     Trailer,
     TrailerSize,
+    Undef { name: String },
     Var { name: String },
     XRef,
 }
 
+pub const DEF: &str = "def";
 pub const ELSE: &str = "else";
 pub const ENDIF: &str = "endif";
 pub const ENDSTREAM: &str = "endstream";
@@ -39,6 +42,7 @@ pub const STREAM: &str = "stream";
 pub const STREAMLEN: &str = "streamlen";
 pub const TRAILER: &str = "trailer";
 pub const TRAILERSIZE: &str = "trailersize";
+pub const UNDEF: &str = "undef";
 pub const VAR: &str = "var";
 pub const XREF: &str = "xref";
 
@@ -70,6 +74,10 @@ impl FromStr for Directive {
                 _ => Err(Error::ParsingError),
             },
             2 => match parts[0] {
+                DEF => Ok(Directive::Def {
+                    name: parts[1].to_string(),
+                    value: None,
+                }),
                 HEADER if let Ok(version) = parts[1].parse() => Ok(Directive::Header { version }),
                 IF => Ok(Directive::If {
                     name: parts[1].to_string(),
@@ -90,12 +98,19 @@ impl FromStr for Directive {
                 STARTXREFOBJ => Ok(Directive::StartXRefObj {
                     alias: parts[1].to_string(),
                 }),
+                UNDEF => Ok(Directive::Undef {
+                    name: parts[1].to_string(),
+                }),
                 VAR => Ok(Directive::Var {
                     name: parts[1].to_string(),
                 }),
                 _ => Err(Error::ParsingError),
             },
             3 => match parts[0] {
+                DEF => Ok(Directive::Def {
+                    name: parts[1].to_string(),
+                    value: Some(parts[2].to_string()),
+                }),
                 IF => Ok(Directive::If {
                     name: parts[1].to_string(),
                     value: Some(parts[2].to_string()),
