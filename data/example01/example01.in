@@ -1,5 +1,4 @@
 {{header 1.7}}
-{{object 99 0}} 42 endobj
 {{include catalog.in}}
 {{object pages}} << \
   /Type /Pages \
