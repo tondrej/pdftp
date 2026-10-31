@@ -158,8 +158,8 @@ impl Processor {
             },
         );
         let sub_sections = objects.chunk_by(|a, b| b.obj_num == a.obj_num + 1);
-        let mut first = true;
         for sub_section in sub_sections {
+            let mut first = true;
             for sub_item in sub_section {
                 if first {
                     first = false;
@@ -382,10 +382,9 @@ impl Processor {
         (obj.obj_num, obj.gen_num)
     }
 
-    fn process_object_directive(&mut self, alias: &str) -> Result<(), Error> {
+    fn process_object_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
         let offset = self.offset;
-        let handle = alias.parse().map_err(|_| Error::invalid_directive(self))?;
-        let (obj_num, gen_num) = self.ensure_object(&handle, |obj| {
+        let (obj_num, gen_num) = self.ensure_object(handle, |obj| {
             obj.offset = Some(offset);
         });
         self.write_all(format!("{0} {1} obj", obj_num, gen_num).as_bytes())?;
@@ -393,11 +392,8 @@ impl Processor {
         Ok(())
     }
 
-    pub fn process_ref_directive(&mut self, reference: &str) -> Result<(), Error> {
-        let handle = reference
-            .parse()
-            .map_err(|_| Error::invalid_reference(self, reference))?;
-        let (obj_num, gen_num) = self.ensure_object(&handle, |_| {});
+    pub fn process_ref_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
+        let (obj_num, gen_num) = self.ensure_object(handle, |_| {});
         Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
     }
 
@@ -406,17 +402,13 @@ impl Processor {
         Ok(())
     }
 
-    fn process_startxrefobj_directive(&mut self, reference: &str) -> Result<(), Error> {
-        let handle = reference
-            .parse()
-            .map_err(|_| Error::invalid_reference(self, reference))?;
-        let (obj_num, gen_num) = self.ensure_object(&handle, |_| {});
-        if let Some(obj) = self.objects.get(&(obj_num, gen_num))
-            && let Some(offset) = obj.offset
-        {
-            Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?)
-        } else {
-            Err(Error::alias_not_found(self, reference))
+    fn process_startxrefobj_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
+        let (obj_num, gen_num) = self.ensure_object(handle, |_| {});
+        match self.objects.get(&(obj_num, gen_num)) {
+            Some(obj) if let Some(offset) = obj.offset => {
+                Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?)
+            }
+            _ => Err(Error::handle_not_found(self, handle)),
         }
     }
 
@@ -536,11 +528,11 @@ impl Processor {
                     }
                     Directive::Include { path } => self.process_include_directive(path)?,
                     Directive::IncludeRaw { path } => self.process_includeraw_directive(path)?,
-                    Directive::Object { alias } => self.process_object_directive(alias)?,
-                    Directive::Reference { alias } => self.process_ref_directive(alias)?,
+                    Directive::Object { handle } => self.process_object_directive(handle)?,
+                    Directive::Reference { handle } => self.process_ref_directive(handle)?,
                     Directive::StartXRef => self.process_startxref_directive()?,
-                    Directive::StartXRefObj { alias } => {
-                        self.process_startxrefobj_directive(alias)?
+                    Directive::StartXRefObj { handle } => {
+                        self.process_startxrefobj_directive(handle)?
                     }
                     Directive::Stream => self.process_stream_directive()?,
                     Directive::StreamLen => self.process_streamlen_directive()?,

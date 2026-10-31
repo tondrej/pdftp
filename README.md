@@ -9,7 +9,7 @@ tool replaces `{{name}}`-style tags in the input with calculated results.
 
 | tag                                          | description                                                                                                                         |
 |----------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
-| `{{def name [value]}}`                       | defines a named variable with optional value.                                                                                       |
+| `{{def name [value]}}`                       | defines a named variable with an optional value.                                                                                    |
 | `{{if name [value]}}`/`{{else}}`/`{{endif}}` | conditional processing depending on existence or value of the named variable.                                                       |
 | `{{include path/to/file}}`                   | inserts and processes another template file.                                                                                        |
 | `{{includeraw path/to/file}}`                | inserts file's contents into output as raw data (without processing it).                                                            |
@@ -17,10 +17,12 @@ tool replaces `{{name}}`-style tags in the input with calculated results.
 | `{{xref}}`                                   | expands to a generated xref table, noting the offset.                                                                               |
 | `{trailer}}`                                 | expands to a standard trailer with reference to catalog as the `/Root`. (`catalog` dictionary must be defined.)                     |
 | `{{trailersize}}`                            | expands to the size of the trailer, to be used in non-standard trailers.                                                            |
-| `{{startxref}`                               | expands to a startxref directive followed by correct offset.                                                                        |
+| `{{startxref}`                               | expands to a startxref directive followed by a correct offset.                                                                      |
 | `{{startxrefobj x y}`                        | expands to a `startxref` directive followed by correct offset pointing to the start of `x y obj`.                                   |
+| `{{startxrefobj alias}`                      | expands to a `startxref` directive followed by correct offset pointing to the start of the object with the given alias.             |
 | `{{object x y}}`                             | expands to `x y obj` declaration, noting the offset.                                                                                |
 | `{{object alias}}`                           | expands to `x y obj` declaration of the object, associating it with the given alias.                                                |
+| `{{ref x y}}`                                | expands to `x y R` reference.                                                                                                       |
 | `{{ref alias}}`                              | expands to `x y R` reference to the object with the given alias.                                                                    |
 | `{{streamlen}}`                              | expands to the length of the enclosing `stream`.                                                                                    |
 | `{{undef name}}`                             | undefines (removes) a named variable.                                                                                               |

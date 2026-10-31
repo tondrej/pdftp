@@ -1,6 +1,8 @@
+use crate::obj_handle::ObjHandle;
 use crate::processor::Processor;
 use crate::source_file::SourceFile;
 use crate::state::StateEnum;
+use crate::{GenNum, ObjNum};
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -33,6 +35,12 @@ pub enum Error {
         source_file: SourceFile,
         alias: String,
     },
+    #[error("{source_file:?} Object not found: {obj_num}, {gen_num}")]
+    ObjectNotFound {
+        source_file: SourceFile,
+        obj_num: ObjNum,
+        gen_num: GenNum,
+    },
     #[error("{source_file:?} Variable not found: {name:?}")]
     VariableNotFound {
         source_file: SourceFile,
@@ -56,6 +64,15 @@ impl Error {
         }
     }
 
+    pub fn handle_not_found(processor: &Processor, handle: &ObjHandle) -> Error {
+        match handle {
+            ObjHandle::Alias(alias) => Self::alias_not_found(processor, alias),
+            ObjHandle::Id(obj_num, gen_num) => {
+                Self::object_not_found(processor, *obj_num, *gen_num)
+            }
+        }
+    }
+
     pub fn invalid_directive(processor: &Processor) -> Error {
         Error::InvalidDirective {
             source_file: processor.source_file.clone(),
@@ -74,6 +91,14 @@ impl Error {
         Error::InvalidState {
             source_file: processor.source_file.clone(),
             state: processor.state.clone(),
+        }
+    }
+
+    pub fn object_not_found(processor: &Processor, obj_num: ObjNum, gen_num: GenNum) -> Error {
+        Error::ObjectNotFound {
+            source_file: processor.source_file.clone(),
+            obj_num,
+            gen_num,
         }
     }
 

@@ -1,3 +1,4 @@
+use crate::obj_handle::ObjHandle;
 use crate::version::Version;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -13,10 +14,10 @@ pub enum Directive {
     If { name: String, value: Option<String> },
     Include { path: PathBuf },
     IncludeRaw { path: PathBuf },
-    Object { alias: String },
-    Reference { alias: String },
+    Object { handle: ObjHandle },
+    Reference { handle: ObjHandle },
     StartXRef,
-    StartXRefObj { alias: String },
+    StartXRefObj { handle: ObjHandle },
     Stream,
     StreamLen,
     Trailer,
@@ -56,7 +57,7 @@ impl FromStr for Directive {
     type Err = Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let parts = s.split(' ').collect::<Vec<_>>();
+        let parts = s.split(' ').filter(|&p| !p.is_empty()).collect::<Vec<_>>();
         match parts.len() {
             1 => match parts[0] {
                 ELSE => Ok(Directive::Else),
@@ -89,15 +90,11 @@ impl FromStr for Directive {
                 INCLUDERAW => Ok(Directive::IncludeRaw {
                     path: PathBuf::from(parts[1]),
                 }),
-                OBJECT => Ok(Directive::Object {
-                    alias: parts[1].to_string(),
-                }),
-                REF => Ok(Directive::Reference {
-                    alias: parts[1].to_string(),
-                }),
-                STARTXREFOBJ => Ok(Directive::StartXRefObj {
-                    alias: parts[1].to_string(),
-                }),
+                OBJECT if let Ok(handle) = parts[1].parse() => Ok(Directive::Object { handle }),
+                REF if let Ok(handle) = parts[1].parse() => Ok(Directive::Reference { handle }),
+                STARTXREFOBJ if let Ok(handle) = parts[1].parse() => {
+                    Ok(Directive::StartXRefObj { handle })
+                }
                 UNDEF => Ok(Directive::Undef {
                     name: parts[1].to_string(),
                 }),
@@ -115,6 +112,15 @@ impl FromStr for Directive {
                     name: parts[1].to_string(),
                     value: Some(parts[2].to_string()),
                 }),
+                OBJECT if let Ok(handle) = format!("{} {}", parts[1], parts[2]).parse() => {
+                    Ok(Directive::Object { handle })
+                }
+                REF if let Ok(handle) = format!("{} {}", parts[1], parts[2]).parse() => {
+                    Ok(Directive::Reference { handle })
+                }
+                STARTXREFOBJ if let Ok(handle) = format!("{} {}", parts[1], parts[2]).parse() => {
+                    Ok(Directive::StartXRefObj { handle })
+                }
                 _ => Err(Error::ParsingError),
             },
             _ => Err(Error::ParsingError),
