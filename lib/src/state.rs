@@ -112,15 +112,27 @@ impl State<NormalState> {
 impl State<EscapedState> {
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         match processor.next_char()? {
-            Some('\n') => {
-                while let Some(' ') = processor.peek_char()? {
-                    processor.next_char()?;
-                }
+            Some('\n') => self.continue_line(processor),
+            Some('\r') => {
+                processor.next_char_is(&['\n'])?;
+                self.continue_line(processor)
+            }
+            Some(c) => {
+                processor.next_column();
+                processor.process_char(c)?;
                 Ok(self.end_escape())
             }
-            Some(_) => Ok(self.end_escape()),
             None => Err(Error::eof(processor)),
         }
+    }
+
+    fn continue_line(self, processor: &mut Processor) -> Result<StateEnum, Error> {
+        processor.source_file.next_line();
+        while let Some(' ') = processor.peek_char()? {
+            processor.next_char()?;
+            processor.next_column();
+        }
+        Ok(self.end_escape())
     }
 
     pub fn end_escape(self) -> StateEnum {

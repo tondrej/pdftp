@@ -28,6 +28,19 @@ tool replaces `{{name}}`-style tags in the input with calculated results.
 | `{{undef name}}`                             | undefines (removes) a named variable.                                                                                               |
 | `{{var name}}`                               | expands to value of the named variable.                                                                                             |
 
+## Escaping
+
+A backslash `\` escapes the character following it:
+
+- `\` followed by a line break (LF, CRLF or CR) continues the line: the line break and the leading spaces of the next
+  line are not written.
+- `\x` for any other character `x` writes just `x`, e.g. `\\` writes `\` and `\{{` writes `{{` instead of starting a
+  tag.
+- `\` at the end of the file is an error.
+
+To write a backslash into the output, e.g. for escapes in PDF literal strings, double it: `(a \\(b\\) c)` writes
+`(a \(b\) c)`.
+
 ## Tag order
 
 Offsets are only known for parts of the output that precede the tag using them, so the tags must appear in this

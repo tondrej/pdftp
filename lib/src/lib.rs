@@ -120,6 +120,25 @@ mod tests {
     }
 
     #[test]
+    fn escapes() {
+        assert_eq!(run("escape_lf", "<<\\\n   /A 1>>", &[]), "<</A 1>>");
+        assert_eq!(run("escape_crlf", "<<\\\r\n   /A 1>>", &[]), "<</A 1>>");
+        assert_eq!(run("escape_cr", "<<\\\r   /A 1>>", &[]), "<</A 1>>");
+        assert_eq!(
+            run("escape_chars", "(a\\(b\\) \\\\ \\{{x}})", &[]),
+            "(a(b) \\ {{x}})"
+        );
+        assert!(matches!(
+            try_run("escape_line_count", "a\\\nb\n{{bogus}}", &[]),
+            Err(Error::InvalidDirective { source_file, .. }) if source_file.line == 2
+        ));
+        assert!(matches!(
+            try_run("escape_eof", "abc\\", &[]),
+            Err(Error::EOF { .. })
+        ));
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",
