@@ -60,6 +60,16 @@ mod tests {
     }
 
     #[test]
+    fn variables_reset_between_passes() {
+        let template = "{{object o}}<</Length {{streamlen}}>>{{stream}}\n\
+            {{if foo}}AAAA{{endif}}{{def foo}}x\n{{endstream}}";
+        assert_eq!(
+            run("def_after_if", template, &[]),
+            "1 0 obj<</Length 1>>stream\nx\nendstream"
+        );
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",

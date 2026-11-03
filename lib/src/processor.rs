@@ -24,6 +24,7 @@ pub struct Processor {
     aliases: HashMap<String, (ObjNum, GenNum)>,
     conditionals: Vec<Conditional>,
     conditionals_result: bool,
+    initial_variables: HashMap<String, String>,
     last_eol: Option<Eol>,
     pass: Pass,
     object: Option<(ObjNum, GenNum)>,
@@ -69,6 +70,10 @@ impl Processor {
         variables: Option<Vec<(String, String)>>,
     ) -> Result<Self, Error> {
         let writer = BufWriter::new(File::create(output_path)?);
+        let variables: HashMap<String, String> = match variables {
+            Some(variables) => variables.into_iter().collect(),
+            None => HashMap::new(),
+        };
         Ok(Self {
             readers: vec![],
             writer,
@@ -78,10 +83,8 @@ impl Processor {
             objects: HashMap::new(),
             object: None,
             aliases: HashMap::new(),
-            variables: match variables {
-                Some(variables) => variables.iter().cloned().collect(),
-                None => HashMap::new(),
-            },
+            initial_variables: variables.clone(),
+            variables,
             state: StateEnum::new(),
             state_offset: 0,
             state_data: String::with_capacity(255),
@@ -580,9 +583,15 @@ impl Processor {
         )?))];
         self.pass = mode;
         self.state = StateEnum::new();
+        self.state_data.clear();
         self.source_file.line = 0;
         self.source_file.column = 0;
         self.offset = 0;
+        self.variables = self.initial_variables.clone();
+        self.conditionals.clear();
+        self.conditionals_result = true;
+        self.object = None;
+        self.last_eol = None;
         Ok(())
     }
 
