@@ -180,11 +180,13 @@ impl Processor {
 
     pub fn eval_conditionals(&self) -> bool {
         self.conditionals.iter().all(|c| {
-            c.on == self.variables.contains_key(&c.name)
-                && match c.value.as_ref() {
-                    Some(value) => self.variables[&c.name].eq(value),
-                    None => true,
-                }
+            let matches = match (self.variables.get(&c.name), c.value.as_ref()) {
+                (Some(variable), Some(value)) => variable == value,
+                (Some(_), None) => true,
+                (None, _) => false,
+            };
+            // `on` is false in the else branch, which is taken when the condition doesn't match
+            matches == c.on
         })
     }
 

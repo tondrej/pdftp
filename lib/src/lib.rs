@@ -21,6 +21,34 @@ pub enum Eol {
 #[cfg(test)]
 mod tests {
     use crate::processor::Processor;
+    use std::fs;
+
+    fn run(name: &str, template: &str, variables: &[(&str, &str)]) -> String {
+        let dir = std::env::temp_dir().join(format!("pdftp-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let input = dir.join(format!("{name}.in"));
+        let output = dir.join(format!("{name}.pdf"));
+        fs::write(&input, template).unwrap();
+        let variables = variables
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let mut processor = Processor::new(&input, &output, Some(variables)).unwrap();
+        processor.execute().unwrap();
+        drop(processor);
+        fs::read_to_string(&output).unwrap()
+    }
+
+    #[test]
+    fn else_branch() {
+        let template = "{{if foo bar}}A{{else}}B{{endif}}";
+        assert_eq!(run("else_undefined", template, &[]), "B");
+        assert_eq!(run("else_other_value", template, &[("foo", "baz")]), "B");
+        assert_eq!(run("else_same_value", template, &[("foo", "bar")]), "A");
+        let template = "{{if foo}}A{{else}}B{{endif}}";
+        assert_eq!(run("else_no_value_undefined", template, &[]), "B");
+        assert_eq!(run("else_no_value_defined", template, &[("foo", "")]), "A");
+    }
 
     #[test]
     fn it_works() {
