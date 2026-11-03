@@ -28,6 +28,20 @@ tool replaces `{{name}}`-style tags in the input with calculated results.
 | `{{undef name}}`                             | undefines (removes) a named variable.                                                                                               |
 | `{{var name}}`                               | expands to value of the named variable.                                                                                             |
 
+## Tag order
+
+Offsets are only known for parts of the output that precede the tag using them, so the tags must appear in this
+order:
+
+1. `{{object ...}}` of every object listed in an xref table, before that `{{xref}}`.
+2. `{{xref}}`, before the `{{startxref}}` pointing to it.
+3. `{{startxref}}`.
+
+Tags out of this order are not reported as errors, but produce wrong offsets.
+
+`{{startxrefobj ...}}` must come after the `{{object ...}}` it points to; otherwise processing fails with an "Object
+not found" or "Alias not found" error.
+
 See examples in the [data][3] directory.
 
 [1]: https://pdfium.googlesource.com
