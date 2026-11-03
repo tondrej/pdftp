@@ -158,6 +158,34 @@ mod tests {
     }
 
     #[test]
+    fn include_cycle() {
+        let dir = std::env::temp_dir().join(format!("pdftp-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert!(matches!(
+            try_run("include_self", "{{include include_self.in}}", &[]),
+            Err(Error::InvalidDirective { directive, .. }) if directive == "include include_self.in"
+        ));
+        fs::write(
+            dir.join("include_cycle_b.in"),
+            "{{include include_cycle_a.in}}",
+        )
+        .unwrap();
+        assert!(matches!(
+            try_run("include_cycle_a", "{{include include_cycle_b.in}}", &[]),
+            Err(Error::InvalidDirective { directive, .. }) if directive == "include include_cycle_a.in"
+        ));
+        fs::write(dir.join("include_twice_part.in"), "x").unwrap();
+        assert_eq!(
+            run(
+                "include_twice",
+                "{{include include_twice_part.in}}{{include include_twice_part.in}}",
+                &[]
+            ),
+            "xx"
+        );
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",

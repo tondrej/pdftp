@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::io::{BufRead, BufReader, BufWriter, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Copy, Clone)]
 enum Pass {
@@ -24,6 +24,7 @@ pub struct Processor {
     aliases: HashMap<String, (ObjNum, GenNum)>,
     conditionals: Vec<Conditional>,
     conditionals_result: bool,
+    includes: Vec<PathBuf>,
     initial_variables: HashMap<String, String>,
     last_eol: Option<Eol>,
     pass: Pass,
@@ -93,6 +94,7 @@ impl Processor {
             pass: Pass::First,
             conditionals: vec![],
             conditionals_result: true,
+            includes: vec![],
             objects: HashMap::new(),
             object: None,
             aliases: HashMap::new(),
@@ -311,7 +313,12 @@ impl Processor {
     }
 
     fn init_context<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
-        self.source_file = SourceFile::new(self.source_file.resolve_path(path)?)?;
+        let source_file = SourceFile::new(self.source_file.resolve_path(path)?)?;
+        if self.includes.contains(&source_file.path) {
+            return Err(Error::invalid_directive(self));
+        }
+        self.includes.push(source_file.path.clone());
+        self.source_file = source_file;
         self.state = StateEnum::new();
         self.state_data.clear();
         self.readers.push(CharReader::new(BufReader::new(File::open(
@@ -329,6 +336,7 @@ impl Processor {
         self.state_data = save_state_data;
         self.state = save_state;
         self.source_file = save_source_file;
+        self.includes.pop();
         self.readers.pop();
     }
 
@@ -601,6 +609,7 @@ impl Processor {
         self.readers = vec![CharReader::new(BufReader::new(File::open(
             &self.source_file.path,
         )?))];
+        self.includes = vec![self.source_file.path.clone()];
         self.pass = mode;
         self.state = StateEnum::new();
         self.state_data.clear();
