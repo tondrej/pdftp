@@ -454,10 +454,14 @@ impl Processor {
     fn process_streamlen_directive(&mut self) -> Result<(), Error> {
         match self.object {
             Some((obj_num, gen_num)) if let Some(obj) = self.objects.get(&(obj_num, gen_num)) => {
-                if let Some(stream_len) = obj.stream_len {
-                    self.write_all(format!("{}", stream_len).as_bytes())?;
+                match (obj.stream_len, self.pass) {
+                    (Some(stream_len), _) => {
+                        self.write_all(format!("{}", stream_len).as_bytes())?;
+                        Ok(())
+                    }
+                    (None, Pass::First) => Ok(()),
+                    (None, Pass::Second) => Err(Error::invalid_directive(self)),
                 }
-                Ok(())
             }
             _ => Err(Error::invalid_directive(self)),
         }

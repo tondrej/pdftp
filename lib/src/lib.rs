@@ -20,10 +20,15 @@ pub enum Eol {
 
 #[cfg(test)]
 mod tests {
+    use crate::error::Error;
     use crate::processor::Processor;
     use std::fs;
 
     fn run(name: &str, template: &str, variables: &[(&str, &str)]) -> String {
+        try_run(name, template, variables).unwrap()
+    }
+
+    fn try_run(name: &str, template: &str, variables: &[(&str, &str)]) -> Result<String, Error> {
         let dir = std::env::temp_dir().join(format!("pdftp-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let input = dir.join(format!("{name}.in"));
@@ -33,10 +38,10 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        let mut processor = Processor::new(&input, &output, Some(variables)).unwrap();
-        processor.execute().unwrap();
+        let mut processor = Processor::new(&input, &output, Some(variables))?;
+        processor.execute()?;
         drop(processor);
-        fs::read_to_string(&output).unwrap()
+        Ok(fs::read_to_string(&output)?)
     }
 
     #[test]
@@ -103,6 +108,15 @@ mod tests {
             run("stream_skipped_eol", &stream("abc{{if x}}\n{{endif}}"), &[]),
             "1 0 obj<</Length 3>>stream\nabcendstream"
         );
+    }
+
+    #[test]
+    fn streamlen_without_stream() {
+        let template = "{{object o}}<</Length {{streamlen}}>>\nstream\nabc\nendstream";
+        assert!(matches!(
+            try_run("streamlen_without_stream", template, &[]),
+            Err(Error::InvalidDirective { directive, .. }) if directive == "streamlen"
+        ));
     }
 
     #[test]
