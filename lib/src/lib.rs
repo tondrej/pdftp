@@ -70,6 +70,17 @@ mod tests {
     }
 
     #[test]
+    fn undefined_object_xref_entry() {
+        assert_eq!(
+            run("undefined_object", "{{object a}}{{ref b}}\n{{xref}}", &[]),
+            "1 0 obj2 0 R\nxref\n0 3\n\
+            0000000000 65535 f \n\
+            0000000000 00000 n \n\
+            0000000000 65535 f "
+        );
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",

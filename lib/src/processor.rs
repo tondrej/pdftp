@@ -170,12 +170,12 @@ impl Processor {
                         format!("\n{} {}", sub_item.obj_num, sub_section.len()).as_bytes(),
                     )?;
                 }
-                if let Some(offset) = sub_item.offset {
-                    let kind = if sub_item.obj_num == 0 { 'f' } else { 'n' };
-                    self.write_all(
-                        format!("\n{:010} {:05} {} ", offset, sub_item.gen_num, kind).as_bytes(),
-                    )?;
-                }
+                let (offset, gen_num, kind) = match sub_item.offset {
+                    Some(offset) if sub_item.obj_num == 0 => (offset, sub_item.gen_num, 'f'),
+                    Some(offset) => (offset, sub_item.gen_num, 'n'),
+                    None => (0, 65535, 'f'),
+                };
+                self.write_all(format!("\n{:010} {:05} {} ", offset, gen_num, kind).as_bytes())?;
             }
         }
         Ok(())
