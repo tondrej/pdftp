@@ -504,6 +504,9 @@ impl Processor {
             return match state {
                 StateEnum::Directive(state) => {
                     match directive {
+                        Directive::If { name, value } => {
+                            self.process_if_directive(name, value.as_ref().map(|v| v.as_str()))?
+                        }
                         Directive::Else => self.process_else_directive()?,
                         Directive::EndIf => self.process_endif_directive()?,
                         _ => {}

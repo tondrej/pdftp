@@ -51,6 +51,15 @@ mod tests {
     }
 
     #[test]
+    fn nested_if() {
+        let template = "{{if a}}{{if b}}x{{else}}w{{endif}}y{{else}}v{{endif}}z";
+        assert_eq!(run("nested_none", template, &[]), "vz");
+        assert_eq!(run("nested_a", template, &[("a", "")]), "wyz");
+        assert_eq!(run("nested_ab", template, &[("a", ""), ("b", "")]), "xyz");
+        assert_eq!(run("nested_b", template, &[("b", "")]), "vz");
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",
