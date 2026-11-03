@@ -42,6 +42,9 @@ pub struct Processor {
 
 impl Write for Processor {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if !buf.is_empty() {
+            self.last_eol = None;
+        }
         match self.pass {
             Pass::First => {
                 self.offset += buf.len();
@@ -129,14 +132,17 @@ impl Processor {
 
     pub fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
         self.source_file.next_line();
-        self.last_eol = Some(eol);
-        let eol = match eol {
+        let offset = self.offset;
+        let chars = match eol {
             Eol::Cr => "\r",
             Eol::Lf => "\n",
             Eol::CrLf => "\r\n",
         };
-        for c in eol.chars() {
+        for c in chars.chars() {
             self.process_char(c)?;
+        }
+        if self.offset != offset {
+            self.last_eol = Some(eol);
         }
         Ok(())
     }

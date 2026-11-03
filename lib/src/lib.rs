@@ -81,6 +81,31 @@ mod tests {
     }
 
     #[test]
+    fn stream_length() {
+        let stream = |data: &str| {
+            format!(
+                "{{{{object o}}}}<</Length {{{{streamlen}}}}>>{{{{stream}}}}\n{data}{{{{endstream}}}}"
+            )
+        };
+        assert_eq!(
+            run("stream_eol", &stream("ab\r\n"), &[]),
+            "1 0 obj<</Length 2>>stream\nab\r\nendstream"
+        );
+        assert_eq!(
+            run("stream_no_eol", &stream("ab\ncd"), &[]),
+            "1 0 obj<</Length 5>>stream\nab\ncdendstream"
+        );
+        assert_eq!(
+            run("stream_var", &stream("ab\n{{var v}}"), &[("v", "x")]),
+            "1 0 obj<</Length 4>>stream\nab\nxendstream"
+        );
+        assert_eq!(
+            run("stream_skipped_eol", &stream("abc{{if x}}\n{{endif}}"), &[]),
+            "1 0 obj<</Length 3>>stream\nabcendstream"
+        );
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",
