@@ -139,6 +139,25 @@ mod tests {
     }
 
     #[test]
+    fn output_paths() {
+        let dir = std::env::temp_dir().join(format!("pdftp-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+
+        let input = dir.join("same_file.in");
+        fs::write(&input, "data").unwrap();
+        assert!(matches!(
+            Processor::new(&input, &input, None),
+            Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists
+        ));
+        assert_eq!(fs::read_to_string(&input).unwrap(), "data");
+
+        let output = dir.join("missing_input.pdf");
+        fs::write(&output, "keep").unwrap();
+        assert!(Processor::new(dir.join("missing.in"), &output, None).is_err());
+        assert_eq!(fs::read_to_string(&output).unwrap(), "keep");
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",

@@ -72,6 +72,16 @@ impl Processor {
         output_path: Q,
         variables: Option<Vec<(String, String)>>,
     ) -> Result<Self, Error> {
+        let source_file = SourceFile::new(input_path)?;
+        if let Ok(output_path) = output_path.as_ref().canonicalize()
+            && output_path == source_file.path
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("Output file is the input file: {:?}", output_path),
+            )
+            .into());
+        }
         let writer = BufWriter::new(File::create(output_path)?);
         let variables: HashMap<String, String> = match variables {
             Some(variables) => variables.into_iter().collect(),
@@ -91,7 +101,7 @@ impl Processor {
             state: StateEnum::new(),
             state_offset: 0,
             state_data: String::with_capacity(255),
-            source_file: SourceFile::new(input_path)?,
+            source_file,
             offset: 0,
             xref_offset: 0,
             last_eol: None,
