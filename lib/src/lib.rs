@@ -186,6 +186,38 @@ mod tests {
     }
 
     #[test]
+    fn alias_and_explicit_object_number() {
+        for (name, template) in [
+            (
+                "ref_alias_then_id",
+                "{{ref pages}}\n{{object 1 0}}X\n{{object pages}}P",
+            ),
+            ("alias_then_id", "{{object a}}A\n{{object 1 0}}X"),
+        ] {
+            assert!(matches!(
+                try_run(name, template, &[]),
+                Err(Error::InvalidDirective { directive, .. }) if directive == "object 1 0"
+            ));
+        }
+        assert_eq!(
+            run("id_then_alias", "{{object 1 0}}X\n{{object a}}A", &[]),
+            "1 0 objX\n2 0 objA"
+        );
+        assert_eq!(
+            run("redefine_id", "{{object 1 0}}X\n{{object 1 0}}Y", &[]),
+            "1 0 objX\n1 0 objY"
+        );
+        assert_eq!(
+            run(
+                "redefine_alias",
+                "{{object a}}X\n{{object a}}Y\n{{ref 1 0}}",
+                &[]
+            ),
+            "1 0 objX\n1 0 objY\n1 0 R"
+        );
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",

@@ -410,6 +410,12 @@ impl Processor {
     }
 
     fn process_object_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
+        if let ObjHandle::Id(obj_num, gen_num) = handle
+            && let Some(obj) = self.objects.get(&(*obj_num, *gen_num))
+            && obj.alias.is_some()
+        {
+            return Err(Error::invalid_directive(self));
+        }
         let offset = self.offset;
         let (obj_num, gen_num) = self.ensure_object(handle, |obj| {
             obj.offset = Some(offset);
