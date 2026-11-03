@@ -212,14 +212,13 @@ impl Processor {
     }
 
     pub fn process_char(&mut self, c: char) -> Result<(), Error> {
-        if !self.eval_conditionals() {
+        if !self.conditionals_result {
             return Ok(());
         }
 
         let mut buf = [0u8; 4];
         let data = c.encode_utf8(&mut buf);
-        self.write_all(data.as_bytes())?;
-        Ok(self.flush()?)
+        Ok(self.write_all(data.as_bytes())?)
     }
 
     fn get_variable(&self, name: &str) -> Option<String> {
@@ -361,7 +360,6 @@ impl Processor {
                     let len = {
                         let buffer = reader.fill_buf()?;
                         self.write_all(buffer)?;
-                        self.flush()?;
                         buffer.len()
                     };
                     if len == 0 {
@@ -602,7 +600,7 @@ impl Processor {
         self.reset(Pass::Second)?;
         self.process()?;
 
-        Ok(())
+        Ok(self.flush()?)
     }
 
     fn reset(&mut self, mode: Pass) -> Result<(), Error> {
