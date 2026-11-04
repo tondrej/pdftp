@@ -18,7 +18,7 @@ impl FromStr for ObjHandle {
     type Err = Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let parts = s.split(' ').filter(|&p| !p.is_empty()).collect::<Vec<_>>();
+        let parts = s.split_whitespace().collect::<Vec<_>>();
         match parts.len() {
             1 => Ok(ObjHandle::Alias(parts[0].to_string())),
             2 if let Ok(obj_num) = parts[0].parse::<ObjNum>()

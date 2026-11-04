@@ -218,6 +218,70 @@ mod tests {
     }
 
     #[test]
+    fn tag_words() {
+        assert_eq!(
+            run("tag_tabs", "{{def\tx\t1}}{{object\ta}}{{var x}}", &[]),
+            "1 0 obj1"
+        );
+        assert_eq!(
+            run(
+                "tag_quoted_def",
+                "{{def title \"Hello  World\"}}{{var title}}",
+                &[]
+            ),
+            "Hello  World"
+        );
+        let template = "{{if title \"Hello World\"}}yes{{else}}no{{endif}}";
+        assert_eq!(
+            run("tag_quoted_if", template, &[("title", "Hello World")]),
+            "yes"
+        );
+        assert_eq!(
+            run("tag_quoted_if_other", template, &[("title", "Hello")]),
+            "no"
+        );
+        assert_eq!(
+            run(
+                "tag_quoted_escapes",
+                "{{def q \"say \\\"hi\\\" \\\\ ok\"}}{{var q}}",
+                &[]
+            ),
+            "say \"hi\" \\ ok"
+        );
+        assert_eq!(
+            run("tag_quoted_empty", "{{def e \"\"}}[{{var e}}]", &[]),
+            "[]"
+        );
+
+        let dir = std::env::temp_dir().join(format!("pdftp-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("tag quoted part.in"), "x").unwrap();
+        assert_eq!(
+            run(
+                "tag_quoted_include",
+                "{{include \"tag quoted part.in\"}}",
+                &[]
+            ),
+            "x"
+        );
+
+        for (name, template) in [
+            ("tag_unterminated", "{{def x \"abc}}"),
+            ("tag_text_after_quote", "{{def x \"a\"b}}"),
+            ("tag_quote_in_word", "{{def x a\"b}}"),
+            ("tag_trailing_backslash", "{{def x \"a\\}}"),
+        ] {
+            assert!(
+                matches!(
+                    try_run(name, template, &[]),
+                    Err(Error::InvalidDirective { .. })
+                ),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",

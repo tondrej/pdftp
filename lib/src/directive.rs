@@ -53,11 +53,47 @@ pub enum Error {
     ParsingError,
 }
 
+fn split_words(s: &str) -> Result<Vec<String>, Error> {
+    let mut words = vec![];
+    let mut chars = s.chars().peekable();
+    loop {
+        while chars.next_if(|c| c.is_whitespace()).is_some() {}
+        let mut word = String::new();
+        match chars.next() {
+            Some('"') => {
+                loop {
+                    match chars.next() {
+                        Some('"') => break,
+                        Some('\\') => word.push(chars.next().ok_or(Error::ParsingError)?),
+                        Some(c) => word.push(c),
+                        None => return Err(Error::ParsingError),
+                    }
+                }
+                if chars.peek().is_some_and(|c| !c.is_whitespace()) {
+                    return Err(Error::ParsingError);
+                }
+            }
+            Some(c) => {
+                word.push(c);
+                while let Some(c) = chars.next_if(|c| !c.is_whitespace()) {
+                    if c == '"' {
+                        return Err(Error::ParsingError);
+                    }
+                    word.push(c);
+                }
+            }
+            None => return Ok(words),
+        }
+        words.push(word);
+    }
+}
+
 impl FromStr for Directive {
     type Err = Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let parts = s.split(' ').filter(|&p| !p.is_empty()).collect::<Vec<_>>();
+        let words = split_words(s)?;
+        let parts = words.iter().map(String::as_str).collect::<Vec<_>>();
         match parts.len() {
             1 => match parts[0] {
                 ELSE => Ok(Directive::Else),

@@ -28,6 +28,12 @@ tool replaces `{{name}}`-style tags in the input with calculated results.
 | `{{undef name}}`                             | undefines (removes) a named variable.                                                                                               |
 | `{{var name}}`                               | expands to value of the named variable.                                                                                             |
 
+## Tag arguments
+
+Words in a tag are separated by any whitespace (spaces or tabs). To use a value or path containing whitespace, put it
+in double quotes, e.g. `{{if title "Hello World"}}` or `{{include "my part.in"}}`. Inside quotes, `\x` stands for `x`,
+so `\"` is a quote and `\\` is a backslash. A tag can't span lines or contain `}}`, even in quotes.
+
 ## Escaping
 
 A backslash `\` escapes the character following it:
