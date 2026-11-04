@@ -44,8 +44,8 @@ so `\"` is a quote and `\\` is a backslash. A tag can't span lines or contain `}
 
 A backslash `\` escapes the character following it:
 
-- `\` followed by a line break (LF, CRLF or CR) continues the line: the line break and the leading spaces of the next
-  line are not written.
+- `\` followed by a line break (LF, CRLF or CR) continues the line: the line break and the leading spaces and tabs of
+  the next line are not written.
 - `\x` for any other character `x` writes just `x`, e.g. `\\` writes `\` and `\{{` writes `{{` instead of starting a
   tag.
 - `\` at the end of the file is an error.

@@ -129,7 +129,7 @@ impl State<EscapedState> {
 
     fn continue_line(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         processor.source_file.next_line();
-        while let Some(b' ') = processor.peek_byte()? {
+        while let Some(b' ' | b'\t') = processor.peek_byte()? {
             processor.next_byte()?;
         }
         Ok(self.end_escape())

@@ -135,6 +135,7 @@ mod tests {
         assert_eq!(run("escape_lf", "<<\\\n   /A 1>>", &[]), "<</A 1>>");
         assert_eq!(run("escape_crlf", "<<\\\r\n   /A 1>>", &[]), "<</A 1>>");
         assert_eq!(run("escape_cr", "<<\\\r   /A 1>>", &[]), "<</A 1>>");
+        assert_eq!(run("escape_tabs", "<<\\\n\t \t/A 1>>", &[]), "<</A 1>>");
         assert_eq!(
             run("escape_chars", "(a\\(b\\) \\\\ \\{{x}})", &[]),
             "(a(b) \\ {{x}})"
