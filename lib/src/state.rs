@@ -150,7 +150,8 @@ impl State<DirectiveState> {
                     .ok()
                     .and_then(|s| s.parse::<Directive>().ok())
                     .ok_or_else(|| Error::invalid_directive(processor))?;
-                processor.process_directive(&directive)
+                processor.process_directive(&directive)?;
+                Ok(self.end_directive())
             }
             Some(b) if b != b'\n' && b != b'\r' => {
                 processor.state_data.push(b);

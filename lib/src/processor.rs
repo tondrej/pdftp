@@ -543,63 +543,34 @@ impl Processor {
         Ok(())
     }
 
-    /// Processes a parsed tag and returns the state to continue in. In a skipped branch only
-    /// `{{if}}`, `{{else}}` and `{{endif}}` are processed, to keep the nesting.
-    pub fn process_directive(&mut self, directive: &Directive) -> Result<StateEnum, Error> {
-        let state = self.state.clone();
-        if !self.conditionals_result {
-            return match state {
-                StateEnum::Directive(state) => {
-                    match directive {
-                        Directive::If { name, value } => {
-                            self.process_if_directive(name, value.as_deref())?
-                        }
-                        Directive::Else => self.process_else_directive()?,
-                        Directive::EndIf => self.process_endif_directive()?,
-                        _ => {}
-                    }
-                    self.state_data.clear();
-                    Ok(state.end_directive())
-                }
-                _ => Err(Error::invalid_state(self)),
-            };
+    /// Processes a parsed tag. In a skipped branch only `{{if}}`, `{{else}}` and `{{endif}}` are
+    /// processed, to keep the nesting.
+    pub fn process_directive(&mut self, directive: &Directive) -> Result<(), Error> {
+        match directive {
+            Directive::If { name, value } => self.process_if_directive(name, value.as_deref())?,
+            Directive::Else => self.process_else_directive()?,
+            Directive::EndIf => self.process_endif_directive()?,
+            _ if !self.conditionals_result => {}
+            Directive::Def { name, value } => self.process_def_directive(name, value.as_deref())?,
+            Directive::EndStream => self.process_endstream_directive()?,
+            Directive::Header { version } => self.process_header_directive(version)?,
+            Directive::Include { path } => self.process_include_directive(path)?,
+            Directive::IncludeRaw { path } => self.process_includeraw_directive(path)?,
+            Directive::Object { handle } => self.process_object_directive(handle)?,
+            Directive::PrevXRef => self.process_prevxref_directive()?,
+            Directive::Reference { handle } => self.process_ref_directive(handle)?,
+            Directive::StartXRef => self.process_startxref_directive()?,
+            Directive::StartXRefObj { handle } => self.process_startxrefobj_directive(handle)?,
+            Directive::Stream => self.process_stream_directive()?,
+            Directive::StreamLen => self.process_streamlen_directive()?,
+            Directive::Trailer => self.process_trailer_directive()?,
+            Directive::TrailerSize => self.process_trailersize_directive()?,
+            Directive::Undef { name } => self.process_undef_directive(name)?,
+            Directive::Var { name } => self.process_var_directive(name)?,
+            Directive::XRef => self.process_xref_directive()?,
         }
-
-        match state {
-            StateEnum::Directive(state) => {
-                match directive {
-                    Directive::Def { name, value } => {
-                        self.process_def_directive(name, value.as_deref())?
-                    }
-                    Directive::Else => self.process_else_directive()?,
-                    Directive::EndIf => self.process_endif_directive()?,
-                    Directive::EndStream => self.process_endstream_directive()?,
-                    Directive::Header { version } => self.process_header_directive(version)?,
-                    Directive::If { name, value } => {
-                        self.process_if_directive(name, value.as_deref())?
-                    }
-                    Directive::Include { path } => self.process_include_directive(path)?,
-                    Directive::IncludeRaw { path } => self.process_includeraw_directive(path)?,
-                    Directive::Object { handle } => self.process_object_directive(handle)?,
-                    Directive::PrevXRef => self.process_prevxref_directive()?,
-                    Directive::Reference { handle } => self.process_ref_directive(handle)?,
-                    Directive::StartXRef => self.process_startxref_directive()?,
-                    Directive::StartXRefObj { handle } => {
-                        self.process_startxrefobj_directive(handle)?
-                    }
-                    Directive::Stream => self.process_stream_directive()?,
-                    Directive::StreamLen => self.process_streamlen_directive()?,
-                    Directive::Trailer => self.process_trailer_directive()?,
-                    Directive::TrailerSize => self.process_trailersize_directive()?,
-                    Directive::Undef { name } => self.process_undef_directive(name)?,
-                    Directive::Var { name } => self.process_var_directive(name)?,
-                    Directive::XRef => self.process_xref_directive()?,
-                }
-                self.state_data.clear();
-                Ok(state.end_directive())
-            }
-            _ => Err(Error::invalid_state(self)),
-        }
+        self.state_data.clear();
+        Ok(())
     }
 
     /// Processes the file being processed to its end.
