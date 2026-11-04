@@ -462,6 +462,9 @@ impl Processor {
     }
 
     fn process_startxref_directive(&mut self) -> Result<(), Error> {
+        if self.xrefs == 0 || !self.changed.is_empty() {
+            return Err(Error::invalid_directive(self));
+        }
         self.write_all(format!("startxref\n{}", self.xref_offset).as_bytes())?;
         Ok(())
     }

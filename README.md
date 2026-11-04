@@ -59,7 +59,10 @@ order:
 2. `{{xref}}`, before the `{{startxref}}` pointing to it.
 3. `{{startxref}}`.
 
-Tags out of this order are not reported as errors, but produce wrong offsets.
+An object declared after an `{{xref}}` is listed in the next one. `{{startxref}}` points to the most recent `{{xref}}`
+before it. It fails with an "Invalid directive" error when there is no `{{xref}}` before it, or when objects have been
+declared or first referenced since that `{{xref}}`, i.e. when it comes before the `{{xref}}` of its own section. To
+write a deliberately wrong `startxref` offset, write it by hand instead of using the tag.
 
 `{{startxrefobj ...}}` must come after the `{{object ...}}` it points to; otherwise processing fails with an "Object
 not found" or "Alias not found" error.

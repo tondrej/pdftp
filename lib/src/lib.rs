@@ -511,6 +511,40 @@ mod tests {
     }
 
     #[test]
+    fn startxref_without_xref() {
+        for (name, template, position) in [
+            ("startxref_no_xref", "{{object a}}\n{{startxref}}", "2:1"),
+            (
+                "startxref_before_xref",
+                "{{object a}}\n{{startxref}}\n{{xref}}",
+                "2:1",
+            ),
+            (
+                "startxref_before_section_xref",
+                "{{object a}}\n{{xref}}\n{{startxref}}\n{{object b}}\n{{startxref}}\n{{xref}}",
+                "5:1",
+            ),
+            (
+                "startxref_new_ref_in_trailer",
+                "{{object a}}\n{{xref}}\n<</Info {{ref info}}>>\n{{startxref}}",
+                "4:1",
+            ),
+        ] {
+            let error = try_run(name, template, &[]).unwrap_err().to_string();
+            assert!(
+                error.ends_with(&format!(
+                    "{name}.in:{position}: Invalid directive: \"startxref\""
+                )),
+                "{error}"
+            );
+        }
+
+        let template = "{{object a}}\n{{xref}}\n<</Root {{ref a}}>>\n{{startxref}}\n\
+            {{object b}}\n{{xref}}\n{{startxref}}";
+        assert!(run("startxref_sections", template, &[]).ends_with("startxref\n93"));
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",
