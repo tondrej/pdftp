@@ -24,6 +24,7 @@ pub struct Processor {
     aliases: HashMap<String, (ObjNum, GenNum)>,
     conditionals: Vec<Conditional>,
     conditionals_result: bool,
+    declarations: usize,
     includes: Vec<PathBuf>,
     initial_variables: HashMap<String, String>,
     last_eol: Option<Eol>,
@@ -31,6 +32,7 @@ pub struct Processor {
     object: Option<(ObjNum, GenNum)>,
     objects: HashMap<(ObjNum, GenNum), Obj>,
     readers: Vec<CharReader<BufReader<File>>>,
+    stream_lens: HashMap<usize, usize>,
     variables: HashMap<String, String>,
     writer: BufWriter<File>,
     xref_offset: usize,
@@ -91,10 +93,12 @@ impl Processor {
         };
         Ok(Self {
             readers: vec![],
+            stream_lens: HashMap::new(),
             writer,
             pass: Pass::First,
             conditionals: vec![],
             conditionals_result: true,
+            declarations: 0,
             includes: vec![],
             objects: HashMap::new(),
             object: None,
@@ -266,12 +270,13 @@ impl Processor {
                     Some(Eol::CrLf) => 2usize,
                     None => 0usize,
                 };
-                if let Some(obj) = self.objects.get_mut(&(obj_num, gen_num))
+                if matches!(self.pass, Pass::First)
+                    && let Some(obj) = self.objects.get_mut(&(obj_num, gen_num))
                     && let Some(stream_offset) = obj.stream_offset
-                    && obj.stream_len.is_none()
                 {
                     let stream_len = (self.offset - stream_offset).saturating_sub(eol_size);
                     obj.stream_len = Some(stream_len);
+                    self.stream_lens.insert(self.declarations, stream_len);
                     self.offset += format!("{}", stream_len).len();
                 }
                 self.write_all(ENDSTREAM.as_bytes())?;
@@ -417,6 +422,7 @@ impl Processor {
         });
         self.write_all(format!("{0} {1} obj", obj_num, gen_num).as_bytes())?;
         self.object = Some((obj_num, gen_num));
+        self.declarations += 1;
         Ok(())
     }
 
@@ -469,17 +475,13 @@ impl Processor {
     }
 
     fn process_streamlen_directive(&mut self) -> Result<(), Error> {
-        match self.object {
-            Some((obj_num, gen_num)) if let Some(obj) = self.objects.get(&(obj_num, gen_num)) => {
-                match (obj.stream_len, self.pass) {
-                    (Some(stream_len), _) => {
-                        self.write_all(format!("{}", stream_len).as_bytes())?;
-                        Ok(())
-                    }
-                    (None, Pass::First) => Ok(()),
-                    (None, Pass::Second) => Err(Error::invalid_directive(self)),
-                }
+        let stream_len = self.stream_lens.get(&self.declarations).copied();
+        match (self.object, stream_len, self.pass) {
+            (Some(_), Some(stream_len), _) => {
+                self.write_all(format!("{}", stream_len).as_bytes())?;
+                Ok(())
             }
+            (Some(_), None, Pass::First) => Ok(()),
             _ => Err(Error::invalid_directive(self)),
         }
     }
@@ -621,6 +623,7 @@ impl Processor {
         self.conditionals.clear();
         self.conditionals_result = true;
         self.object = None;
+        self.declarations = 0;
         self.last_eol = None;
         Ok(())
     }

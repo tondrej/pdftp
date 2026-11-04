@@ -372,6 +372,29 @@ mod tests {
     }
 
     #[test]
+    fn redefined_stream_length() {
+        let stream = |handle: &str, data: &str| {
+            format!(
+                "{{{{object {handle}}}}}<</Length {{{{streamlen}}}}>>{{{{stream}}}}\n{data}\n{{{{endstream}}}}\n"
+            )
+        };
+        for handle in ["1 0", "a"] {
+            let template = stream(handle, "abc") + &stream(handle, "abcdefgh");
+            assert_eq!(
+                run("redefined_stream", &template, &[]),
+                "1 0 obj<</Length 3>>stream\nabc\nendstream\n\
+                1 0 obj<</Length 8>>stream\nabcdefgh\nendstream\n"
+            );
+        }
+        let template =
+            "{{if no}}".to_string() + &stream("1 0", "x") + "{{endif}}" + &stream("1 0", "abcd");
+        assert_eq!(
+            run("skipped_stream", &template, &[]),
+            "1 0 obj<</Length 4>>stream\nabcd\nendstream\n"
+        );
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",
