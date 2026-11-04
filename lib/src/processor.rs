@@ -35,6 +35,8 @@ pub struct Processor {
     readers: Vec<ByteReader<File>>,
     sections: Sections,
     stream_offset: Option<usize>,
+    // {{streamlen}} tags of the current object that wrote nothing, because the length isn't known yet
+    unwritten_streamlens: usize,
     output_path: PathBuf,
     variables: HashMap<String, String>,
     writer: Option<BufWriter<File>>,
@@ -102,6 +104,7 @@ impl Processor {
             readers: vec![],
             sections: Sections::new(),
             stream_offset: None,
+            unwritten_streamlens: 0,
             output_path: output_path.as_ref().to_path_buf(),
             writer: None,
             pass: Pass::First,
@@ -257,9 +260,9 @@ impl Processor {
                     if let Some(obj) = self.sections.current_mut().get_mut(&key) {
                         obj.stream_len = Some(stream_len);
                     }
-                    if matches!(self.pass, Pass::First) {
-                        self.offset += format!("{}", stream_len).len();
-                    }
+                    // the unwritten lengths will be written in the next pass
+                    self.offset += format!("{}", stream_len).len() * self.unwritten_streamlens;
+                    self.unwritten_streamlens = 0;
                 }
                 self.write_all(ENDSTREAM.as_bytes())?;
                 Ok(())
@@ -396,6 +399,7 @@ impl Processor {
         self.write_all(format!("{0} {1} obj", key.0, key.1).as_bytes())?;
         self.object = Some(key);
         self.stream_offset = None;
+        self.unwritten_streamlens = 0;
         Ok(())
     }
 
@@ -457,7 +461,10 @@ impl Processor {
                 self.write_all(format!("{}", stream_len).as_bytes())?;
                 Ok(())
             }
-            (None, Pass::First) => Ok(()),
+            (None, Pass::First) => {
+                self.unwritten_streamlens += 1;
+                Ok(())
+            }
             (None, Pass::Second) => Err(Error::invalid_directive(self)),
         }
     }
@@ -651,6 +658,7 @@ impl Processor {
             Pass::Second => self.sections.restart(),
         }
         self.stream_offset = None;
+        self.unwritten_streamlens = 0;
         self.object = None;
         self.last_eol = None;
         Ok(())

@@ -678,6 +678,43 @@ mod tests {
     }
 
     #[test]
+    fn offset_inside_stream() {
+        // object b ends up right below or above offset 100, so a wrong measuring pass offset
+        // has a different number of digits
+        for (name, dictionary, filler, expected) in [
+            ("inner_explicit_length", "<</Length 40>>", 18, "98"),
+            (
+                "inner_one_streamlen",
+                "<</Length {{streamlen}}>>",
+                20,
+                "100",
+            ),
+            (
+                "inner_two_streamlens",
+                "<</Length {{streamlen}} /L {{streamlen}}>>",
+                14,
+                "100",
+            ),
+        ] {
+            let template = format!(
+                "{{{{object a}}}}{dictionary}{{{{stream}}}}\n{}\n{{{{endstream}}}}\n{}\n\
+                {{{{object b}}}}\n{{{{object c}}}}<</Length {{{{streamlen}}}}>>{{{{stream}}}}\n\
+                {{{{startxrefobj b}}}}{{{{endstream}}}}\n",
+                "x".repeat(40),
+                "y".repeat(filler)
+            );
+            let data = format!("startxref\n{expected}\n");
+            assert!(
+                run(name, &template, &[]).ends_with(&format!(
+                    "3 0 obj<</Length {}>>stream\n{data}endstream\n",
+                    data.len()
+                )),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",
