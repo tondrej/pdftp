@@ -974,17 +974,19 @@ mod tests {
         (from..=data.len().saturating_sub(needle.len())).find(|&i| data[i..].starts_with(needle))
     }
 
-    fn number_at(data: &[u8], at: usize) -> usize {
-        let digits = data[at..].iter().take_while(|b| b.is_ascii_digit()).count();
-        std::str::from_utf8(&data[at..at + digits])
-            .unwrap()
-            .parse()
-            .unwrap()
+    fn number_at(data: &[u8], at: usize) -> Option<usize> {
+        let rest = data.get(at..)?;
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        std::str::from_utf8(&rest[..digits]).ok()?.parse().ok()
     }
 
     /// Checks a finished PDF against itself: xref entries, startxref and /Prev offsets, and the
-    /// /Length of every stream. Returns the number of in-use xref entries.
-    fn check_pdf(data: &[u8]) -> usize {
+    /// /Length of every stream. Returns the number of in-use xref entries, or what is wrong.
+    fn check_pdf(data: &[u8]) -> Result<usize, String> {
+        let points_at = |offset: usize, expected: &[u8]| {
+            data.get(offset..)
+                .is_some_and(|rest| rest.starts_with(expected))
+        };
         let mut in_use = 0;
         let mut at = 0;
         while let Some(xref) = find(data, b"xref", at) {
@@ -994,66 +996,77 @@ mod tests {
                 continue;
             }
             let mut line = xref + 5;
-            while data[line].is_ascii_digit() {
-                let start = number_at(data, line);
-                line = find(data, b" ", line).unwrap() + 1;
-                let count = number_at(data, line);
-                line = find(data, b"\n", line).unwrap() + 1;
+            while data.get(line).is_some_and(u8::is_ascii_digit) {
+                let subsection = || format!("xref subsection at {line}");
+                let start = number_at(data, line).ok_or_else(subsection)?;
+                let count_at = find(data, b" ", line).ok_or_else(subsection)? + 1;
+                let count = number_at(data, count_at).ok_or_else(subsection)?;
+                line = find(data, b"\n", count_at).ok_or_else(subsection)? + 1;
                 for obj_num in start..start + count {
-                    let entry = &data[line..line + 20];
-                    assert!(
-                        entry.ends_with(b" \n") || entry.ends_with(b"\r\n"),
-                        "{entry:?}"
-                    );
-                    let (offset, gen_num) = (number_at(entry, 0), number_at(entry, 11));
+                    let entry = data
+                        .get(line..line + 20)
+                        .ok_or_else(|| format!("xref entry {obj_num} is cut off"))?;
+                    if !(entry.ends_with(b" \n") || entry.ends_with(b"\r\n")) {
+                        return Err(format!("xref entry {obj_num} isn't 20 bytes: {entry:?}"));
+                    }
+                    let invalid = || format!("xref entry {obj_num} is invalid: {entry:?}");
+                    let offset = number_at(entry, 0).ok_or_else(invalid)?;
+                    let gen_num = number_at(entry, 11).ok_or_else(invalid)?;
                     if entry[17] == b'n' {
-                        let declaration = format!("{obj_num} {gen_num} obj");
-                        assert!(
-                            data[offset..].starts_with(declaration.as_bytes()),
-                            "{declaration}"
-                        );
+                        if !points_at(offset, format!("{obj_num} {gen_num} obj").as_bytes()) {
+                            return Err(format!(
+                                "xref entry {obj_num} {gen_num} points at {offset}, not at its object"
+                            ));
+                        }
                         in_use += 1;
                     }
                     line += 20;
                 }
             }
         }
-        for (keyword, length) in [(&b"startxref\n"[..], 10), (&b"/Prev "[..], 6)] {
+        for keyword in ["startxref\n", "/Prev "] {
             let mut at = 0;
-            while let Some(found) = find(data, keyword, at) {
-                at = found + length;
-                assert!(
-                    data[number_at(data, at)..].starts_with(b"xref"),
-                    "{keyword:?}"
-                );
+            while let Some(found) = find(data, keyword.as_bytes(), at) {
+                at = found + keyword.len();
+                let keyword = keyword.trim();
+                let offset =
+                    number_at(data, at).ok_or_else(|| format!("{keyword} without an offset"))?;
+                if !points_at(offset, b"xref") {
+                    return Err(format!("{keyword} {offset} doesn't point at an xref"));
+                }
             }
         }
         let mut at = 0;
         while let Some(found) =
             find(data, b">>\nstream", at).or_else(|| find(data, b">>stream", at))
         {
-            let start = find(data, b"stream", found).unwrap() + 6;
-            let start = start
-                + if data[start..].starts_with(b"\r\n") {
+            let keyword = find(data, b"stream", found).unwrap() + 6;
+            let start = keyword
+                + if data[keyword..].starts_with(b"\r\n") {
                     2
                 } else {
                     1
                 };
-            let end = find(data, b"endstream", start).unwrap();
-            let length = end
-                - start
-                - [b"\r\n", &b"\n"[..], b"\r"]
-                    .iter()
-                    .find(|eol| data[..end].ends_with(eol))
-                    .map_or(0, |eol| eol.len());
-            let dictionary = (0..found)
+            let end = find(data, b"endstream", start)
+                .ok_or_else(|| format!("stream at {start} without endstream"))?;
+            let eol = [b"\r\n", &b"\n"[..], b"\r"]
+                .iter()
+                .find(|eol| data[..end].ends_with(eol))
+                .map_or(0, |eol| eol.len());
+            let length = (end - start).saturating_sub(eol);
+            let declared = (0..found)
                 .rev()
                 .find(|&i| data[i..].starts_with(b"/Length "))
-                .unwrap();
-            assert_eq!(number_at(data, dictionary + 8), length, "stream at {start}");
+                .and_then(|i| number_at(data, i + 8))
+                .ok_or_else(|| format!("stream at {start} without /Length"))?;
+            if declared != length {
+                return Err(format!(
+                    "stream at {start} has /Length {declared} but {length} bytes"
+                ));
+            }
             at = end;
         }
-        in_use
+        Ok(in_use)
     }
 
     #[test]
@@ -1063,10 +1076,10 @@ mod tests {
             "complete_example01",
             &[("description", "Test")],
         );
-        assert_eq!(check_pdf(&example01), 6);
+        assert_eq!(check_pdf(&example01), Ok(6));
         let example02 =
             try_run_bytes_file("../data/example02/example02.in", "complete_example02", &[]);
-        assert_eq!(check_pdf(&example02), 11);
+        assert_eq!(check_pdf(&example02), Ok(11));
 
         let template = "{{header}}\n\
             {{object catalog}}<</Pages {{ref pages}}>>\nendobj\n\
@@ -1081,7 +1094,7 @@ mod tests {
             {{xref}}\n{{trailer}}\n{{startxref}}\n%%EOF\n";
         assert_eq!(
             check_pdf(&try_run_bytes("complete_incremental", template.as_bytes(), &[]).unwrap()),
-            6
+            Ok(6)
         );
     }
 
@@ -1096,12 +1109,21 @@ mod tests {
             let at = find(&good, from, 0).unwrap();
             [&good[..at], to, &good[at + from.len()..]].concat()
         };
-        for broken in [
-            replace(b"0000000015 00000 n", b"0000000016 00000 n"),
-            replace(b"startxref\n", b"startxref\n1"),
-            replace(b"/Length 34", b"/Length 35"),
+        for (broken, error) in [
+            (
+                replace(b"0000000015 00000 n", b"0000000016 00000 n"),
+                "xref entry 1 0 points at 16, not at its object",
+            ),
+            (
+                replace(b"startxref\n", b"startxref\n1"),
+                "startxref 1497 doesn't point at an xref",
+            ),
+            (
+                replace(b"/Length 34", b"/Length 35"),
+                "stream at 445 has /Length 35 but 34 bytes",
+            ),
         ] {
-            assert!(std::panic::catch_unwind(|| check_pdf(&broken)).is_err());
+            assert_eq!(check_pdf(&broken), Err(error.to_string()));
         }
     }
 
