@@ -180,6 +180,13 @@ impl Processor {
     }
 
     pub fn write_xref_table(&mut self) -> Result<(), Error> {
+        let changed = self.changed.iter().collect::<Vec<_>>();
+        if let Some(pair) = changed.windows(2).find(|pair| pair[0].0 == pair[1].0) {
+            return Err(Error::duplicate_object(
+                self, pair[0].0, pair[0].1, pair[1].1,
+            ));
+        }
+
         self.write_all(b"xref")?;
         let mut objects = self
             .changed

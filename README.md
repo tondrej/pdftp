@@ -66,12 +66,19 @@ not found" or "Alias not found" error.
 
 ## Object numbers
 
+Object numbers start at 1 (object 0 is reserved) and generation numbers range from 0 to 65535; other numbers fail
+with an "Invalid directive" error.
+
 An alias gets its object number when it is first used (by `{{object alias}}`, `{{ref alias}}` or
 `{{startxrefobj alias}}`): one more than the highest object number used so far, with generation 0.
 
 An object may be declared more than once, e.g. for incremental updates, as long as it is always declared the same
 way: either by its alias or by its number. Declaring an aliased object by its number with `{{object x y}}` fails with
 an "Invalid directive" error. Referencing it by its number with `{{ref x y}}` is allowed.
+
+One xref section can't list two generations of the same object number, e.g. `{{object 1 0}}` and `{{object 1 1}}`, or
+`{{object 1 0}}` and `{{ref 1 1}}`; `{{xref}}` then fails with an error naming both generations. A new generation
+belongs in a later section.
 
 ## Incremental updates
 

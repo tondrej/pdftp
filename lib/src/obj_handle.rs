@@ -22,7 +22,9 @@ impl FromStr for ObjHandle {
         match parts.len() {
             1 => Ok(ObjHandle::Alias(parts[0].to_string())),
             2 if let Ok(obj_num) = parts[0].parse::<ObjNum>()
-                && let Ok(gen_num) = parts[1].parse::<GenNum>() =>
+                && let Ok(gen_num) = parts[1].parse::<GenNum>()
+                && obj_num > 0
+                && gen_num <= 65535 =>
             {
                 Ok(ObjHandle::Id(obj_num, gen_num))
             }

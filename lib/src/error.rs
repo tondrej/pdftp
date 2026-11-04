@@ -48,6 +48,15 @@ pub enum Error {
     },
     #[error("Catalog not found")]
     CatalogNotFound,
+    #[error(
+        "{source_file}: Object {obj_num} has generations {gen_num1} and {gen_num2} in one xref section"
+    )]
+    DuplicateObject {
+        source_file: SourceFile,
+        obj_num: ObjNum,
+        gen_num1: GenNum,
+        gen_num2: GenNum,
+    },
 }
 
 fn location(processor: &Processor) -> SourceFile {
@@ -63,6 +72,20 @@ impl Error {
         Error::AliasNotFound {
             source_file: location(processor),
             alias: alias.to_string(),
+        }
+    }
+
+    pub fn duplicate_object(
+        processor: &Processor,
+        obj_num: ObjNum,
+        gen_num1: GenNum,
+        gen_num2: GenNum,
+    ) -> Error {
+        Error::DuplicateObject {
+            source_file: location(processor),
+            obj_num,
+            gen_num1,
+            gen_num2,
         }
     }
 

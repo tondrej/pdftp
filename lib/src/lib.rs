@@ -451,6 +451,40 @@ mod tests {
     }
 
     #[test]
+    fn object_numbers() {
+        for (name, template) in [
+            ("object_zero", "{{object 0 0}}"),
+            ("ref_zero", "{{ref 0 0}}"),
+            ("object_big_gen", "{{object 1 65536}}"),
+            ("startxrefobj_big_gen", "{{startxrefobj 1 65536}}"),
+        ] {
+            assert!(
+                matches!(
+                    try_run(name, template, &[]),
+                    Err(Error::InvalidDirective { .. })
+                ),
+                "{name}"
+            );
+        }
+        assert_eq!(run("max_gen", "{{object 1 65535}}", &[]), "1 65535 obj");
+
+        for (name, template) in [
+            ("two_gens", "{{object 1 0}}A\n{{object 1 1}}B\n{{xref}}"),
+            ("ref_other_gen", "{{object 1 0}}A\n{{ref 1 1}}\n{{xref}}"),
+        ] {
+            let error = try_run(name, template, &[]).unwrap_err().to_string();
+            assert!(
+                error.ends_with(&format!(
+                    "{name}.in:3:1: Object 1 has generations 0 and 1 in one xref section"
+                )),
+                "{error}"
+            );
+        }
+        let template = "{{object 1 0}}A\n{{xref}}\n{{object 1 1}}B\n{{xref}}";
+        assert!(run("gen_next_section", template, &[]).ends_with("xref\n1 1\n0000000058 00001 n "));
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",
