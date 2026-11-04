@@ -604,6 +604,26 @@ mod tests {
     }
 
     #[test]
+    fn undeclared_generation() {
+        let template = "{{object 1 0}}A\n{{xref}}\n{{ref 1 1}}\n{{xref}}";
+        let error = try_run("undeclared_generation", template, &[])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.ends_with(
+                "undeclared_generation.in:4:1: Object 1 1 is referenced but not declared, \
+                while generation 0 is in use"
+            ),
+            "{error}"
+        );
+
+        let template = "{{object 1 0}}A\n{{xref}}\n{{ref 1 1}}\n{{object 1 1}}B\n{{xref}}";
+        assert!(
+            run("forward_generation", template, &[]).ends_with("xref\n1 1\n0000000064 00001 n ")
+        );
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",

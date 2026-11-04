@@ -57,6 +57,15 @@ pub enum Error {
         gen_num1: GenNum,
         gen_num2: GenNum,
     },
+    #[error(
+        "{source_file}: Object {obj_num} {gen_num1} is referenced but not declared, while generation {gen_num2} is in use"
+    )]
+    UndeclaredGeneration {
+        source_file: SourceFile,
+        obj_num: ObjNum,
+        gen_num1: GenNum,
+        gen_num2: GenNum,
+    },
 }
 
 fn location(processor: &Processor) -> SourceFile {
@@ -130,6 +139,20 @@ impl Error {
             source_file: location(processor),
             obj_num,
             gen_num,
+        }
+    }
+
+    pub fn undeclared_generation(
+        processor: &Processor,
+        obj_num: ObjNum,
+        gen_num1: GenNum,
+        gen_num2: GenNum,
+    ) -> Error {
+        Error::UndeclaredGeneration {
+            source_file: location(processor),
+            obj_num,
+            gen_num1,
+            gen_num2,
         }
     }
 

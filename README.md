@@ -89,6 +89,9 @@ One xref section can't list two generations of the same object number, e.g. `{{o
 `{{object 1 0}}` and `{{ref 1 1}}`; `{{xref}}` then fails with an error naming both generations. A new generation
 belongs in a later section.
 
+An object that is only referenced, never declared, gets a free entry in the xref. If another generation of the same
+object number was declared before, that free entry would delete it, so `{{xref}}` fails with an error instead.
+
 ## Incremental updates
 
 A template can contain several xref sections, e.g. for incremental updates. Each `{{xref}}` lists only the objects

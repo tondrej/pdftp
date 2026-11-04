@@ -188,6 +188,27 @@ impl Processor {
                 self, pair[0].0, pair[0].1, pair[1].1,
             ));
         }
+        let undeclared = self
+            .changed
+            .iter()
+            .filter(|key| {
+                self.objects
+                    .get(key)
+                    .is_some_and(|obj| obj.offset.is_none())
+            })
+            .find_map(|&(obj_num, gen_num)| {
+                self.objects
+                    .values()
+                    .find(|obj| {
+                        obj.obj_num == obj_num && obj.gen_num != gen_num && obj.offset.is_some()
+                    })
+                    .map(|obj| (obj_num, gen_num, obj.gen_num))
+            });
+        if let Some((obj_num, gen_num1, gen_num2)) = undeclared {
+            return Err(Error::undeclared_generation(
+                self, obj_num, gen_num1, gen_num2,
+            ));
+        }
 
         self.write_all(b"xref")?;
         let mut objects = self
