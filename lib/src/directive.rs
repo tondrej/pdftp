@@ -122,75 +122,64 @@ impl FromStr for Directive {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let words = split_words(s)?;
-        let parts = words.iter().map(String::as_str).collect::<Vec<_>>();
-        match parts.len() {
-            1 => match parts[0] {
-                ELSE => Ok(Directive::Else),
-                ENDIF => Ok(Directive::EndIf),
-                ENDSTREAM => Ok(Directive::EndStream),
-                HEADER => Ok(Directive::Header {
-                    version: Version::default(),
-                }),
-                PREVXREF => Ok(Directive::PrevXRef),
-                STARTXREF => Ok(Directive::StartXRef),
-                STREAM => Ok(Directive::Stream),
-                STREAMLEN => Ok(Directive::StreamLen),
-                TRAILER => Ok(Directive::Trailer),
-                TRAILERSIZE => Ok(Directive::TrailerSize),
-                XREF => Ok(Directive::XRef),
-                _ => Err(Error::ParsingError),
+        let words = words.iter().map(String::as_str).collect::<Vec<_>>();
+        let handle = |words: &[&str]| ObjHandle::from_words(words).map_err(|_| Error::ParsingError);
+        Ok(match words.as_slice() {
+            [DEF, name] => Directive::Def {
+                name: name.to_string(),
+                value: None,
             },
-            2 => match parts[0] {
-                DEF => Ok(Directive::Def {
-                    name: parts[1].to_string(),
-                    value: None,
-                }),
-                HEADER if let Ok(version) = parts[1].parse() => Ok(Directive::Header { version }),
-                IF => Ok(Directive::If {
-                    name: parts[1].to_string(),
-                    value: None,
-                }),
-                INCLUDE => Ok(Directive::Include {
-                    path: PathBuf::from(parts[1]),
-                }),
-                INCLUDERAW => Ok(Directive::IncludeRaw {
-                    path: PathBuf::from(parts[1]),
-                }),
-                OBJECT if let Ok(handle) = parts[1].parse() => Ok(Directive::Object { handle }),
-                REF if let Ok(handle) = parts[1].parse() => Ok(Directive::Reference { handle }),
-                STARTXREFOBJ if let Ok(handle) = parts[1].parse() => {
-                    Ok(Directive::StartXRefObj { handle })
-                }
-                UNDEF => Ok(Directive::Undef {
-                    name: parts[1].to_string(),
-                }),
-                VAR => Ok(Directive::Var {
-                    name: parts[1].to_string(),
-                }),
-                _ => Err(Error::ParsingError),
+            [DEF, name, value] => Directive::Def {
+                name: name.to_string(),
+                value: Some(value.to_string()),
             },
-            3 => match parts[0] {
-                DEF => Ok(Directive::Def {
-                    name: parts[1].to_string(),
-                    value: Some(parts[2].to_string()),
-                }),
-                IF => Ok(Directive::If {
-                    name: parts[1].to_string(),
-                    value: Some(parts[2].to_string()),
-                }),
-                OBJECT if let Ok(handle) = format!("{} {}", parts[1], parts[2]).parse() => {
-                    Ok(Directive::Object { handle })
-                }
-                REF if let Ok(handle) = format!("{} {}", parts[1], parts[2]).parse() => {
-                    Ok(Directive::Reference { handle })
-                }
-                STARTXREFOBJ if let Ok(handle) = format!("{} {}", parts[1], parts[2]).parse() => {
-                    Ok(Directive::StartXRefObj { handle })
-                }
-                _ => Err(Error::ParsingError),
+            [ELSE] => Directive::Else,
+            [ENDIF] => Directive::EndIf,
+            [ENDSTREAM] => Directive::EndStream,
+            [HEADER] => Directive::Header {
+                version: Version::default(),
             },
-            _ => Err(Error::ParsingError),
-        }
+            [HEADER, version] => Directive::Header {
+                version: version.parse().map_err(|_| Error::ParsingError)?,
+            },
+            [IF, name] => Directive::If {
+                name: name.to_string(),
+                value: None,
+            },
+            [IF, name, value] => Directive::If {
+                name: name.to_string(),
+                value: Some(value.to_string()),
+            },
+            [INCLUDE, path] => Directive::Include {
+                path: PathBuf::from(path),
+            },
+            [INCLUDERAW, path] => Directive::IncludeRaw {
+                path: PathBuf::from(path),
+            },
+            [OBJECT, words @ ..] => Directive::Object {
+                handle: handle(words)?,
+            },
+            [PREVXREF] => Directive::PrevXRef,
+            [REF, words @ ..] => Directive::Reference {
+                handle: handle(words)?,
+            },
+            [STARTXREF] => Directive::StartXRef,
+            [STARTXREFOBJ, words @ ..] => Directive::StartXRefObj {
+                handle: handle(words)?,
+            },
+            [STREAM] => Directive::Stream,
+            [STREAMLEN] => Directive::StreamLen,
+            [TRAILER] => Directive::Trailer,
+            [TRAILERSIZE] => Directive::TrailerSize,
+            [UNDEF, name] => Directive::Undef {
+                name: name.to_string(),
+            },
+            [VAR, name] => Directive::Var {
+                name: name.to_string(),
+            },
+            [XREF] => Directive::XRef,
+            _ => return Err(Error::ParsingError),
+        })
     }
 }
 

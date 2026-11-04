@@ -22,24 +22,32 @@ pub enum Error {
     ParsingError,
 }
 
-impl FromStr for ObjHandle {
-    type Err = Error;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let parts = s.split_whitespace().collect::<Vec<_>>();
-        match parts.len() {
-            1 => Ok(ObjHandle::Alias(
-                parts[0].parse().map_err(|_| Error::ParsingError)?,
+impl ObjHandle {
+    /// Parses the words of a handle: one word is an alias, two are an object and generation
+    /// number.
+    pub fn from_words(words: &[&str]) -> Result<Self, Error> {
+        match words {
+            [alias] => Ok(ObjHandle::Alias(
+                alias.parse().map_err(|_| Error::ParsingError)?,
             )),
-            2 if let Ok(obj_num) = parts[0].parse::<ObjNum>()
-                && let Ok(gen_num) = parts[1].parse::<GenNum>()
-                && obj_num > 0
-                && gen_num <= 65535 =>
+            [obj_num, gen_num]
+                if let Ok(obj_num) = obj_num.parse::<ObjNum>()
+                    && let Ok(gen_num) = gen_num.parse::<GenNum>()
+                    && obj_num > 0
+                    && gen_num <= 65535 =>
             {
                 Ok(ObjHandle::Id(obj_num, gen_num))
             }
             _ => Err(Error::ParsingError),
         }
+    }
+}
+
+impl FromStr for ObjHandle {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::from_words(&s.split_whitespace().collect::<Vec<_>>())
     }
 }
 
