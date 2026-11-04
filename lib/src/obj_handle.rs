@@ -1,15 +1,22 @@
+//! Object references in tags.
+
 use crate::alias::Alias;
 use crate::{GenNum, ObjNum};
 use std::str::FromStr;
 use thiserror::Error;
 
 #[derive(Debug, Clone)]
+/// How a tag refers to an object.
 pub enum ObjHandle {
+    /// By alias, e.g. `catalog`.
     Alias(Alias),
+    /// By object and generation number, e.g. `1 0`. The object number is at least 1, the
+    /// generation at most 65535.
     Id(ObjNum, GenNum),
 }
 
 #[derive(Error, Debug)]
+/// The text is neither a valid alias nor a valid object and generation number.
 pub enum Error {
     #[error("Parsing error")]
     ParsingError,

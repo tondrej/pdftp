@@ -1,3 +1,5 @@
+//! The state machine reading a template: text, `\` escapes and tags.
+
 use crate::Eol;
 use crate::directive::Directive;
 use crate::error::Error;
@@ -6,20 +8,26 @@ use std::fmt::{Display, Formatter};
 use std::marker::PhantomData;
 
 #[derive(Clone, Debug)]
+/// Reading template text.
 pub struct NormalState;
 #[derive(Clone, Debug)]
+/// After a `\`.
 pub struct EscapedState;
 #[derive(Clone, Debug)]
+/// Inside a tag, after `{{`.
 pub struct DirectiveState;
 #[derive(Clone, Debug)]
+/// At the end of the file.
 pub struct FinishedState;
 
 #[derive(Clone, Debug)]
+/// A state, typed by its kind so each kind has its own `advance`.
 pub struct State<S> {
     _state: PhantomData<S>,
 }
 
 #[derive(Clone, Debug)]
+/// Any of the states.
 pub enum StateEnum {
     Normal(State<NormalState>),
     Escaped(State<EscapedState>),
@@ -44,12 +52,14 @@ impl Display for StateEnum {
 }
 
 impl StateEnum {
+    /// The initial state, reading text.
     pub fn new() -> StateEnum {
         StateEnum::Normal(State {
             _state: PhantomData,
         })
     }
 
+    /// Reads from the processor's current file and returns the next state.
     pub fn advance(self, processor: &mut Processor) -> Result<Self, Error> {
         match self {
             StateEnum::Normal(state) => state.advance(processor),
@@ -61,6 +71,7 @@ impl StateEnum {
 }
 
 impl State<NormalState> {
+    /// Writes text and line breaks, and starts an escape at `\` or a tag at `{{`.
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         let position = (processor.source_file.line, processor.source_file.column);
         match processor.next_byte()? {
@@ -112,6 +123,7 @@ impl State<NormalState> {
 }
 
 impl State<EscapedState> {
+    /// A line break continues the line, any other byte is written as is.
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         match processor.next_byte()? {
             Some(b'\n') => self.continue_line(processor),
@@ -127,6 +139,7 @@ impl State<EscapedState> {
         }
     }
 
+    /// Skips the next line's leading spaces and tabs.
     fn continue_line(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         processor.source_file.next_line();
         while let Some(b' ' | b'\t') = processor.peek_byte()? {
@@ -141,6 +154,8 @@ impl State<EscapedState> {
 }
 
 impl State<DirectiveState> {
+    /// Collects the tag text up to `}}`, then parses and processes the tag. A tag can't
+    /// contain a line break.
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         match processor.next_byte()? {
             Some(b'}') if processor.next_byte_is(b"}")? => {

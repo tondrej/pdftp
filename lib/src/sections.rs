@@ -1,15 +1,22 @@
+//! Xref sections: the objects of each revision of the PDF.
+
 use crate::obj::Obj;
 use crate::{GenNum, ObjNum};
 use std::collections::HashMap;
 
+/// An object and generation number.
 type Key = (ObjNum, GenNum);
 
+/// Why the open section can't be written as an xref table.
 pub enum XrefError {
+    /// The section has two generations of the same object number.
     DuplicateObject {
         obj_num: ObjNum,
         gen_num1: GenNum,
         gen_num2: GenNum,
     },
+    /// An object only referenced in the section would get a free entry, while another
+    /// generation of the same object number is declared.
     UndeclaredGeneration {
         obj_num: ObjNum,
         gen_num1: GenNum,
@@ -33,6 +40,7 @@ impl Default for Sections {
 }
 
 impl Sections {
+    /// One empty, open section.
     pub fn new() -> Self {
         Self {
             sections: vec![HashMap::new()],
@@ -57,10 +65,12 @@ impl Sections {
         self.xref_offsets.clear();
     }
 
+    /// Every object in every section, including all declarations of a redeclared object.
     pub fn all(&self) -> impl Iterator<Item = &Obj> {
         self.sections.iter().flat_map(|section| section.values())
     }
 
+    /// The most recent entry of `key`, declared or only referenced.
     pub fn find(&self, key: Key) -> Option<&Obj> {
         self.sections
             .iter()
@@ -68,6 +78,7 @@ impl Sections {
             .find_map(|section| section.get(&key))
     }
 
+    /// The open section.
     pub fn current(&self) -> &HashMap<Key, Obj> {
         self.sections.last().unwrap()
     }
@@ -81,18 +92,22 @@ impl Sections {
         self.xref_offsets.len()
     }
 
+    /// The offset of the most recent xref table.
     pub fn xref_offset(&self) -> Option<usize> {
         self.xref_offsets.last().copied()
     }
 
+    /// The offset of the xref table before the most recent one, for `/Prev`.
     pub fn prev_xref_offset(&self) -> Option<usize> {
         self.xref_offsets.iter().rev().nth(1).copied()
     }
 
+    /// The highest object number so far, 0 if there is none.
     pub fn max_obj_num(&self) -> ObjNum {
         self.all().map(|obj| obj.obj_num).max().unwrap_or(0)
     }
 
+    /// The offset of the most recent declaration of `key`.
     pub fn declared_offset(&self, key: Key) -> Option<usize> {
         self.sections
             .iter()
@@ -101,6 +116,7 @@ impl Sections {
             .find_map(|obj| obj.offset)
     }
 
+    /// Whether `key` was declared or referenced by an alias in any section.
     pub fn is_aliased(&self, key: Key) -> bool {
         self.sections
             .iter()

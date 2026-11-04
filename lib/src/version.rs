@@ -1,18 +1,23 @@
+//! PDF versions, as in `{{header 1.7}}`.
+
 use std::str::FromStr;
 use thiserror::Error;
 
 #[derive(Debug, Clone)]
+/// A PDF version, `major.minor`.
 pub struct Version {
     pub major: u8,
     pub minor: u8,
 }
 
 #[derive(Error, Debug)]
+/// The text isn't `major.minor` with numbers from 0 to 255.
 pub enum Error {
     #[error("Parsing error")]
     ParsingError,
 }
 
+/// Version 1.7.
 impl Default for Version {
     fn default() -> Self {
         Version { major: 1, minor: 7 }

@@ -1,3 +1,5 @@
+//! Parsing tags, the text between `{{` and `}}`.
+
 use crate::obj_handle::ObjHandle;
 use crate::version::Version;
 use std::path::PathBuf;
@@ -5,29 +7,51 @@ use std::str::FromStr;
 use thiserror::Error;
 
 #[derive(Clone, Debug)]
+/// A parsed tag.
 pub enum Directive {
+    /// `{{def name [value]}}`
     Def { name: String, value: Option<String> },
+    /// `{{else}}`
     Else,
+    /// `{{endif}}`
     EndIf,
+    /// `{{endstream}}`
     EndStream,
+    /// `{{header [version]}}`
     Header { version: Version },
+    /// `{{if name [value]}}`
     If { name: String, value: Option<String> },
+    /// `{{include path}}`
     Include { path: PathBuf },
+    /// `{{includeraw path}}`
     IncludeRaw { path: PathBuf },
+    /// `{{object alias}}` or `{{object x y}}`
     Object { handle: ObjHandle },
+    /// `{{prevxref}}`
     PrevXRef,
+    /// `{{ref alias}}` or `{{ref x y}}`
     Reference { handle: ObjHandle },
+    /// `{{startxref}}`
     StartXRef,
+    /// `{{startxrefobj alias}}` or `{{startxrefobj x y}}`
     StartXRefObj { handle: ObjHandle },
+    /// `{{stream}}`
     Stream,
+    /// `{{streamlen}}`
     StreamLen,
+    /// `{{trailer}}`
     Trailer,
+    /// `{{trailersize}}`
     TrailerSize,
+    /// `{{undef name}}`
     Undef { name: String },
+    /// `{{var name}}`
     Var { name: String },
+    /// `{{xref}}`
     XRef,
 }
 
+// tag names
 pub const DEF: &str = "def";
 pub const ELSE: &str = "else";
 pub const ENDIF: &str = "endif";
@@ -50,11 +74,14 @@ pub const VAR: &str = "var";
 pub const XREF: &str = "xref";
 
 #[derive(Error, Debug)]
+/// The tag can't be parsed.
 pub enum Error {
     #[error("Parsing error")]
     ParsingError,
 }
 
+/// Splits a tag into words separated by whitespace. A word starting with `"` runs to the
+/// closing quote and may contain whitespace; inside it, `\x` stands for `x`.
 fn split_words(s: &str) -> Result<Vec<String>, Error> {
     let mut words = vec![];
     let mut chars = s.chars().peekable();

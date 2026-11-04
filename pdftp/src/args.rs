@@ -2,17 +2,21 @@ use anyhow::Result;
 use clap::Parser;
 use std::error::Error;
 
+/// Expands a PDF template into a PDF file
 #[derive(Parser, Debug)]
 pub struct Args {
+    /// The template to expand
     #[arg(short, long)]
     pub input_filename: String,
+    /// The PDF file to write; it is replaced only if the template is processed without errors
     #[arg(short, long)]
     pub output_filename: String,
+    /// A variable for {{var}} and {{if}}; can be given more than once
     #[arg(short, long, value_name = "KEY=VALUE", value_parser = parse_key_val::<String, String>)]
     pub variable: Option<Vec<(String, String)>>,
 }
 
-/// Parse a single key-value pair
+/// Parses a `KEY=VALUE` pair, splitting at the first `=`.
 fn parse_key_val<T, U>(s: &str) -> Result<(T, U), Box<dyn Error + Send + Sync + 'static>>
 where
     T: std::str::FromStr,

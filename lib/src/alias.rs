@@ -1,12 +1,17 @@
+//! Object aliases, e.g. `catalog` in `{{object catalog}}`.
+
 use std::borrow::Borrow;
 use std::fmt::{Debug, Display, Formatter};
 use std::str::FromStr;
 use thiserror::Error;
 
+/// A name for an object, numbered automatically when first used: an ASCII letter followed by
+/// ASCII letters, digits, `_` or `-`.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Alias(String);
 
 #[derive(Error, Debug)]
+/// The string isn't a valid alias.
 pub enum Error {
     #[error("Parsing error")]
     ParsingError,
@@ -35,12 +40,14 @@ impl FromStr for Alias {
     }
 }
 
+/// Lets a map keyed by aliases be searched with a `&str`.
 impl Borrow<str> for Alias {
     fn borrow(&self) -> &str {
         &self.0
     }
 }
 
+/// Formats like the string, e.g. `"catalog"`.
 impl Debug for Alias {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         Debug::fmt(&self.0, f)

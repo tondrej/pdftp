@@ -1,3 +1,5 @@
+//! Expanding a template into a PDF file.
+
 use crate::alias::Alias;
 use crate::byte_reader::ByteReader;
 use crate::conditional::Conditional;
@@ -17,37 +19,60 @@ use std::io;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
+/// A pass over the template.
 #[derive(Debug, Copy, Clone)]
 enum Pass {
+    /// Measures offsets and stream lengths without writing anything.
     First,
+    /// Writes the output, using the stream lengths measured in the first pass.
     Second,
 }
 
+/// Expands a template into a PDF file.
+///
+/// Create it with [`Processor::new`] and run it with [`Processor::execute`].
 pub struct Processor {
+    /// Object numbers assigned to aliases, kept across passes so both passes number alike.
     aliases: HashMap<Alias, (ObjNum, GenNum)>,
+    /// The open `{{if}}` tags, innermost last.
     conditionals: Vec<Conditional>,
+    /// Whether output is currently written, i.e. every open `{{if}}` is in its taken branch.
     conditionals_result: bool,
+    /// The files being processed, the template first, to detect recursive includes.
     includes: Vec<PathBuf>,
+    /// The variables given to [`Processor::new`], restored at the start of each pass.
     initial_variables: HashMap<String, String>,
+    /// The line break, if the last bytes written were one.
     last_eol: Option<Eol>,
     pass: Pass,
+    /// The object of the last `{{object}}` tag.
     object: Option<(ObjNum, GenNum)>,
+    /// One reader per file being processed, the innermost include last.
     readers: Vec<ByteReader<File>>,
     sections: Sections,
+    /// The output offset where the data of the current object's stream starts.
     stream_offset: Option<usize>,
-    // {{streamlen}} tags of the current object that wrote nothing, because the length isn't known yet
+    /// `{{streamlen}}` tags of the current object that wrote nothing, because the length isn't
+    /// known yet.
     unwritten_streamlens: usize,
     output_path: PathBuf,
     variables: HashMap<String, String>,
+    /// The temporary output file, open during the second pass.
     writer: Option<BufWriter<File>>,
+    /// The number of bytes written so far in this pass.
     pub(crate) offset: usize,
+    /// The file being processed and the position in it.
     pub(crate) source_file: SourceFile,
     pub(crate) state: StateEnum,
+    /// The text of the tag being read, between `{{` and `}}`.
     pub(crate) state_data: Vec<u8>,
+    /// The output offset where the tag being read started.
     pub(crate) state_offset: usize,
+    /// The line and column of the opening `{{` of the tag being read.
     pub(crate) state_position: (usize, usize),
 }
 
+/// Output of the processor: counted in the first pass, written in the second.
 impl Write for Processor {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         if !buf.is_empty() {
@@ -81,6 +106,11 @@ impl Write for Processor {
 }
 
 impl Processor {
+    /// Creates a processor for the template at `input_path`, writing to `output_path`, with
+    /// the given variables for `{{var}}` and `{{if}}`.
+    ///
+    /// Fails if the template doesn't exist, or if `output_path` is the template itself. The
+    /// output isn't touched until [`Processor::execute`] succeeds.
     pub fn new<P: AsRef<Path>, Q: AsRef<Path>>(
         input_path: P,
         output_path: Q,
@@ -125,14 +155,17 @@ impl Processor {
         })
     }
 
+    /// The reader of the file being processed.
     pub fn mut_reader(&mut self) -> &mut ByteReader<File> {
         self.readers.last_mut().unwrap()
     }
 
+    /// The next byte of the file being processed, without consuming it.
     pub fn peek_byte(&mut self) -> Result<Option<u8>, Error> {
         Ok(self.mut_reader().peek_byte()?)
     }
 
+    /// Whether the next byte is one of `bytes`, without consuming it.
     pub fn peek_byte_is(&mut self, bytes: &[u8]) -> Result<bool, Error> {
         if let Some(b) = self.peek_byte()? {
             Ok(bytes.contains(&b))
@@ -141,6 +174,8 @@ impl Processor {
         }
     }
 
+    /// Consumes the next byte, advancing the column. A UTF-8 character counts as one column;
+    /// line breaks are counted by [`Processor::next_line`].
     pub fn next_byte(&mut self) -> Result<Option<u8>, Error> {
         let b = self.mut_reader().next_byte()?;
         // UTF-8 continuation bytes don't start a new column
@@ -150,6 +185,7 @@ impl Processor {
         Ok(b)
     }
 
+    /// Consumes the next byte if it is one of `bytes`.
     pub fn next_byte_is(&mut self, bytes: &[u8]) -> Result<bool, Error> {
         let result = self.peek_byte_is(bytes)?;
         if result {
@@ -158,6 +194,8 @@ impl Processor {
         Ok(result)
     }
 
+    /// Writes a line break from the template, unless it is in a skipped branch, and advances
+    /// to the next line.
     pub fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
         self.source_file.next_line();
         let offset = self.offset;
@@ -198,11 +236,13 @@ impl Processor {
         Ok(())
     }
 
+    /// Whether every open `{{if}}` is in its taken branch.
     pub fn eval_conditionals(&self) -> bool {
         // `on` is false in the else branch, which is taken when the condition doesn't match
         self.conditionals.iter().all(|c| c.matches == c.on)
     }
 
+    /// Writes a byte of template text, unless it is in a skipped branch.
     pub fn process_byte(&mut self, b: u8) -> Result<(), Error> {
         if !self.conditionals_result {
             return Ok(());
@@ -403,6 +443,7 @@ impl Processor {
         Ok(())
     }
 
+    /// `{{ref}}`: writes an `x y R` reference.
     pub fn process_ref_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
         let (obj_num, gen_num) = self.ensure_object(handle);
         Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
@@ -543,6 +584,8 @@ impl Processor {
         Ok(())
     }
 
+    /// Processes a parsed tag and returns the state to continue in. In a skipped branch only
+    /// `{{if}}`, `{{else}}` and `{{endif}}` are processed, to keep the nesting.
     pub fn process_directive(&mut self, directive: &Directive) -> Result<StateEnum, Error> {
         let state = self.state.clone();
         if !self.conditionals_result {
@@ -600,6 +643,7 @@ impl Processor {
         }
     }
 
+    /// Processes the file being processed to its end.
     pub fn process(&mut self) -> Result<(), Error> {
         loop {
             self.state = self.state.clone().advance(self)?;
@@ -610,6 +654,11 @@ impl Processor {
         Ok(())
     }
 
+    /// Runs both passes and writes the output.
+    ///
+    /// The output is written to `<output>.tmp` and renamed over the output only when
+    /// everything succeeded, so on an error the existing output is left as it was. Running it
+    /// again on the same template gives the same output.
     pub fn execute(&mut self) -> Result<(), Error> {
         let mut temp_path = self.output_path.clone().into_os_string();
         temp_path.push(".tmp");
@@ -664,10 +713,13 @@ impl Processor {
         Ok(())
     }
 
+    /// The objects of the last pass: every declaration or first reference, in every xref
+    /// section.
     pub fn objects(&self) -> impl Iterator<Item = &Obj> {
         self.sections.all()
     }
 
+    /// The variables as they are at the end of the last pass, after `{{def}}` and `{{undef}}`.
     pub fn variables(&self) -> impl Iterator<Item = (&String, &String)> {
         self.variables.iter()
     }

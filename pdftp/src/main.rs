@@ -1,3 +1,5 @@
+//! Command line tool expanding a PDF template into a PDF file. See the README for the tags.
+
 use anyhow::Result;
 use clap::Parser;
 use pdftp_lib::processor::Processor;
@@ -5,6 +7,7 @@ use pdftp_lib::processor::Processor;
 mod args;
 use args::Args;
 
+/// Lists the objects of the output on stderr, sorted by object number.
 fn show_results(processor: &Processor) {
     eprintln!();
     let mut objects = processor.objects().collect::<Vec<_>>();
