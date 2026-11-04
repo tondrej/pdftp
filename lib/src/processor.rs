@@ -39,6 +39,7 @@ pub struct Processor {
     pub(crate) state: StateEnum,
     pub(crate) state_data: String,
     pub(crate) state_offset: usize,
+    pub(crate) state_position: (usize, usize),
 }
 
 impl Write for Processor {
@@ -102,6 +103,7 @@ impl Processor {
             variables,
             state: StateEnum::new(),
             state_offset: 0,
+            state_position: (1, 1),
             state_data: String::with_capacity(255),
             source_file,
             offset: 0,
@@ -127,7 +129,11 @@ impl Processor {
     }
 
     pub fn next_char(&mut self) -> Result<Option<char>, Error> {
-        Ok(self.mut_reader().next_char()?)
+        let c = self.mut_reader().next_char()?;
+        if c.is_some_and(|c| c != '\n' && c != '\r') {
+            self.source_file.next_column();
+        }
+        Ok(c)
     }
 
     pub fn next_char_is(&mut self, chars: &[char]) -> Result<bool, Error> {
@@ -136,10 +142,6 @@ impl Processor {
             self.next_char()?;
         }
         Ok(result)
-    }
-
-    pub fn next_column(&mut self) {
-        self.source_file.next_column();
     }
 
     pub fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
@@ -620,8 +622,8 @@ impl Processor {
         self.pass = mode;
         self.state = StateEnum::new();
         self.state_data.clear();
-        self.source_file.line = 0;
-        self.source_file.column = 0;
+        self.source_file.line = 1;
+        self.source_file.column = 1;
         self.offset = 0;
         self.variables = self.initial_variables.clone();
         self.conditionals.clear();

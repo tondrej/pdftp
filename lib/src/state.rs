@@ -61,6 +61,7 @@ impl StateEnum {
 
 impl State<NormalState> {
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
+        let position = (processor.source_file.line, processor.source_file.column);
         match processor.next_char()? {
             Some(c) => match c {
                 '\n' => {
@@ -78,10 +79,10 @@ impl State<NormalState> {
                 '\\' => Ok(self.begin_escaped()),
                 '{' if processor.next_char_is(&['{'])? => {
                     processor.state_offset = processor.offset;
+                    processor.state_position = position;
                     Ok(self.begin_directive())
                 }
                 _ => {
-                    processor.next_column();
                     processor.process_char(c)?;
                     Ok(StateEnum::new())
                 }
@@ -118,7 +119,6 @@ impl State<EscapedState> {
                 self.continue_line(processor)
             }
             Some(c) => {
-                processor.next_column();
                 processor.process_char(c)?;
                 Ok(self.end_escape())
             }
@@ -130,7 +130,6 @@ impl State<EscapedState> {
         processor.source_file.next_line();
         while let Some(' ') = processor.peek_char()? {
             processor.next_char()?;
-            processor.next_column();
         }
         Ok(self.end_escape())
     }

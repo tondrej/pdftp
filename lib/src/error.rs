@@ -11,37 +11,37 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("No source file")]
     NoSourceFile,
-    #[error("{source_file:?} Unexpected end of file")]
+    #[error("{source_file}: Unexpected end of file")]
     EOF { source_file: SourceFile },
     #[error("Processing finished already")]
     Finished,
-    #[error("{source_file:?} Invalid state: {state:?}")]
+    #[error("{source_file}: Invalid state: {state:?}")]
     InvalidState {
         source_file: SourceFile,
         state: StateEnum,
     },
-    #[error("{source_file:?} Invalid directive: {directive:?}")]
+    #[error("{source_file}: Invalid directive: {directive:?}")]
     InvalidDirective {
         source_file: SourceFile,
         directive: String,
     },
-    #[error("{source_file:?} Invalid reference: {reference:?}")]
+    #[error("{source_file}: Invalid reference: {reference:?}")]
     InvalidReference {
         source_file: SourceFile,
         reference: String,
     },
-    #[error("{source_file:?} Alias not found: {alias:?}")]
+    #[error("{source_file}: Alias not found: {alias:?}")]
     AliasNotFound {
         source_file: SourceFile,
         alias: String,
     },
-    #[error("{source_file:?} Object not found: {obj_num}, {gen_num}")]
+    #[error("{source_file}: Object not found: {obj_num}, {gen_num}")]
     ObjectNotFound {
         source_file: SourceFile,
         obj_num: ObjNum,
         gen_num: GenNum,
     },
-    #[error("{source_file:?} Variable not found: {name:?}")]
+    #[error("{source_file}: Variable not found: {name:?}")]
     VariableNotFound {
         source_file: SourceFile,
         name: String,
@@ -50,17 +50,25 @@ pub enum Error {
     CatalogNotFound,
 }
 
+fn location(processor: &Processor) -> SourceFile {
+    let mut source_file = processor.source_file.clone();
+    if let StateEnum::Directive(_) = processor.state {
+        (source_file.line, source_file.column) = processor.state_position;
+    }
+    source_file
+}
+
 impl Error {
     pub fn alias_not_found(processor: &Processor, alias: &str) -> Error {
         Error::AliasNotFound {
-            source_file: processor.source_file.clone(),
+            source_file: location(processor),
             alias: alias.to_string(),
         }
     }
 
     pub fn eof(processor: &Processor) -> Error {
         Error::EOF {
-            source_file: processor.source_file.clone(),
+            source_file: location(processor),
         }
     }
 
@@ -75,28 +83,28 @@ impl Error {
 
     pub fn invalid_directive(processor: &Processor) -> Error {
         Error::InvalidDirective {
-            source_file: processor.source_file.clone(),
+            source_file: location(processor),
             directive: processor.state_data.clone(),
         }
     }
 
     pub fn invalid_reference(processor: &Processor, reference: &str) -> Error {
         Error::InvalidReference {
-            source_file: processor.source_file.clone(),
+            source_file: location(processor),
             reference: reference.to_string(),
         }
     }
 
     pub fn invalid_state(processor: &Processor) -> Error {
         Error::InvalidState {
-            source_file: processor.source_file.clone(),
+            source_file: location(processor),
             state: processor.state.clone(),
         }
     }
 
     pub fn object_not_found(processor: &Processor, obj_num: ObjNum, gen_num: GenNum) -> Error {
         Error::ObjectNotFound {
-            source_file: processor.source_file.clone(),
+            source_file: location(processor),
             obj_num,
             gen_num,
         }
@@ -104,7 +112,7 @@ impl Error {
 
     pub fn variable_not_found(processor: &Processor, variable: &str) -> Error {
         Error::VariableNotFound {
-            source_file: processor.source_file.clone(),
+            source_file: location(processor),
             name: variable.to_string(),
         }
     }

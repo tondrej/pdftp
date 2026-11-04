@@ -1,4 +1,5 @@
 use crate::error::Error;
+use std::fmt::{Display, Formatter};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
@@ -8,12 +9,18 @@ pub struct SourceFile {
     pub column: usize,
 }
 
+impl Display for SourceFile {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}:{}", self.path.display(), self.line, self.column)
+    }
+}
+
 impl SourceFile {
     pub fn new<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
         Ok(SourceFile {
             path: PathBuf::from(path.as_ref()).canonicalize()?,
-            line: 0,
-            column: 0,
+            line: 1,
+            column: 1,
         })
     }
 
@@ -23,7 +30,7 @@ impl SourceFile {
 
     pub fn next_line(&mut self) {
         self.line += 1;
-        self.column = 0;
+        self.column = 1;
     }
 
     pub fn resolve_path<P: AsRef<Path>>(&self, path: P) -> Result<PathBuf, Error> {

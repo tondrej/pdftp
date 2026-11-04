@@ -130,7 +130,7 @@ mod tests {
         );
         assert!(matches!(
             try_run("escape_line_count", "a\\\nb\n{{bogus}}", &[]),
-            Err(Error::InvalidDirective { source_file, .. }) if source_file.line == 2
+            Err(Error::InvalidDirective { source_file, .. }) if source_file.line == 3
         ));
         assert!(matches!(
             try_run("escape_eof", "abc\\", &[]),
@@ -293,6 +293,72 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn error_positions() {
+        let error =
+            |name: &str, template: &str| try_run(name, template, &[]).unwrap_err().to_string();
+        for (name, template, expected) in [
+            (
+                "pos_first",
+                "{{bogus}}",
+                "1:1: Invalid directive: \"bogus\"",
+            ),
+            (
+                "pos_text",
+                "abc {{bogus}}",
+                "1:5: Invalid directive: \"bogus\"",
+            ),
+            (
+                "pos_tag",
+                "{{def x 1}} {{bogus}}",
+                "1:13: Invalid directive: \"bogus\"",
+            ),
+            (
+                "pos_lf",
+                "a\nb\n  {{bogus}}",
+                "3:3: Invalid directive: \"bogus\"",
+            ),
+            (
+                "pos_crlf",
+                "a\r\nb\r\n  {{bogus}}",
+                "3:3: Invalid directive: \"bogus\"",
+            ),
+            (
+                "pos_continued",
+                "<< \\\n  /A 1 {{bogus}}",
+                "2:8: Invalid directive: \"bogus\"",
+            ),
+            (
+                "pos_escapes",
+                "\\(x\\) {{bogus}}",
+                "1:7: Invalid directive: \"bogus\"",
+            ),
+            (
+                "pos_var",
+                "ab {{var nope}}",
+                "1:4: Variable not found: \"nope\"",
+            ),
+            ("pos_escape_eof", "abc\\", "1:5: Unexpected end of file"),
+            (
+                "pos_unclosed_if",
+                "a{{if x}}b",
+                "1:11: Unexpected end of file",
+            ),
+        ] {
+            let error = error(name, template);
+            assert!(error.ends_with(&format!("{name}.in:{expected}")), "{error}");
+        }
+
+        let dir = std::env::temp_dir().join(format!("pdftp-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("pos_part.in"), "x\n {{bogus}}").unwrap();
+        let error = error("pos_include", "a\n{{include pos_part.in}}");
+        assert!(
+            error.ends_with("pos_part.in:2:2: Invalid directive: \"bogus\""),
+            "{error}"
+        );
     }
 
     #[test]
