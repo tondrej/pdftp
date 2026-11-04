@@ -1,10 +1,11 @@
+use crate::alias::Alias;
 use crate::{GenNum, ObjNum};
 use std::str::FromStr;
 use thiserror::Error;
 
 #[derive(Debug, Clone)]
 pub enum ObjHandle {
-    Alias(String),
+    Alias(Alias),
     Id(ObjNum, GenNum),
 }
 
@@ -20,7 +21,9 @@ impl FromStr for ObjHandle {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let parts = s.split_whitespace().collect::<Vec<_>>();
         match parts.len() {
-            1 => Ok(ObjHandle::Alias(parts[0].to_string())),
+            1 => Ok(ObjHandle::Alias(
+                parts[0].parse().map_err(|_| Error::ParsingError)?,
+            )),
             2 if let Ok(obj_num) = parts[0].parse::<ObjNum>()
                 && let Ok(gen_num) = parts[1].parse::<GenNum>()
                 && obj_num > 0

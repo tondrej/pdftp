@@ -69,6 +69,9 @@ not found" or "Alias not found" error.
 Object numbers start at 1 (object 0 is reserved) and generation numbers range from 0 to 65535; other numbers fail
 with an "Invalid directive" error.
 
+An alias starts with an ASCII letter, followed by ASCII letters, digits, `_` or `-`, e.g. `page1_contents`. Anything
+else fails with an "Invalid directive" error, so `{{ref 5}}` is not allowed: write `{{ref 5 0}}` to refer to object 5.
+
 An alias gets its object number when it is first used (by `{{object alias}}`, `{{ref alias}}` or
 `{{startxrefobj alias}}`): one more than the highest object number used so far, with generation 0.
 

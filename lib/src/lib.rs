@@ -1,3 +1,4 @@
+mod alias;
 mod conditional;
 mod directive;
 pub mod error;
@@ -482,6 +483,31 @@ mod tests {
         }
         let template = "{{object 1 0}}A\n{{xref}}\n{{object 1 1}}B\n{{xref}}";
         assert!(run("gen_next_section", template, &[]).ends_with("xref\n1 1\n0000000058 00001 n "));
+    }
+
+    #[test]
+    fn alias_names() {
+        for alias in ["a", "Z", "page1", "page_1-contents", "a-", "b_"] {
+            let template =
+                format!("{{{{object {alias}}}}}{{{{ref {alias}}}}}{{{{startxrefobj {alias}}}}}");
+            assert_eq!(
+                run("alias_valid", &template, &[]),
+                "1 0 obj1 0 Rstartxref\n0\n",
+                "{alias}"
+            );
+        }
+        for alias in ["5", "1a", "_a", "-a", "a.b", "a/b", "\"a b\"", "ä", "aä"] {
+            for tag in ["object", "ref", "startxrefobj"] {
+                let template = format!("{{{{{tag} {alias}}}}}");
+                assert!(
+                    matches!(
+                        try_run("alias_invalid", &template, &[]),
+                        Err(Error::InvalidDirective { .. })
+                    ),
+                    "{template}"
+                );
+            }
+        }
     }
 
     #[test]

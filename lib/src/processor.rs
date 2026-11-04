@@ -1,3 +1,4 @@
+use crate::alias::Alias;
 use crate::conditional::Conditional;
 use crate::directive::{Directive, ENDSTREAM, STREAM};
 use crate::error::Error;
@@ -22,7 +23,7 @@ enum Pass {
 }
 
 pub struct Processor {
-    aliases: HashMap<String, (ObjNum, GenNum)>,
+    aliases: HashMap<Alias, (ObjNum, GenNum)>,
     changed: BTreeSet<(ObjNum, GenNum)>,
     conditionals: Vec<Conditional>,
     conditionals_result: bool,

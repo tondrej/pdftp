@@ -97,7 +97,7 @@ impl Error {
 
     pub fn handle_not_found(processor: &Processor, handle: &ObjHandle) -> Error {
         match handle {
-            ObjHandle::Alias(alias) => Self::alias_not_found(processor, alias),
+            ObjHandle::Alias(alias) => Self::alias_not_found(processor, alias.as_str()),
             ObjHandle::Id(obj_num, gen_num) => {
                 Self::object_not_found(processor, *obj_num, *gen_num)
             }
