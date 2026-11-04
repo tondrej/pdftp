@@ -34,3 +34,30 @@ impl FromStr for Version {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Version;
+
+    #[test]
+    fn parse() {
+        for (s, major, minor) in [
+            ("1.7", 1, 7),
+            ("2.0", 2, 0),
+            ("0.0", 0, 0),
+            ("255.255", 255, 255),
+        ] {
+            let version: Version = s.parse().unwrap();
+            assert_eq!((version.major, version.minor), (major, minor), "{s}");
+        }
+        for s in ["", "1", "1.", ".7", "1.7.1", "a.b", "256.0", "1.-1", " 1.7"] {
+            assert!(s.parse::<Version>().is_err(), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn default() {
+        let version = Version::default();
+        assert_eq!((version.major, version.minor), (1, 7));
+    }
+}

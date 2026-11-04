@@ -25,3 +25,70 @@ where
         .ok_or_else(|| format!("invalid KEY=VALUE: no `=` found in `{s}`"))?;
     Ok((s[..pos].parse()?, s[pos + 1..].parse()?))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Args, parse_key_val};
+    use clap::Parser;
+
+    #[test]
+    fn key_val() {
+        for (s, key, value) in [
+            ("a=b", "a", "b"),
+            ("a=", "a", ""),
+            ("=b", "", "b"),
+            ("a=b=c", "a", "b=c"),
+            ("title=Hello World", "title", "Hello World"),
+        ] {
+            let (k, v) = parse_key_val::<String, String>(s).unwrap();
+            assert_eq!((k.as_str(), v.as_str()), (key, value), "{s}");
+        }
+        let error = parse_key_val::<String, String>("ab")
+            .unwrap_err()
+            .to_string();
+        assert_eq!(error, "invalid KEY=VALUE: no `=` found in `ab`");
+    }
+
+    #[test]
+    fn args() {
+        let args = Args::try_parse_from([
+            "pdftp",
+            "-i",
+            "in",
+            "-o",
+            "out",
+            "-v",
+            "a=1",
+            "--variable",
+            "b=2",
+        ])
+        .unwrap();
+        assert_eq!(
+            (args.input_filename.as_str(), args.output_filename.as_str()),
+            ("in", "out")
+        );
+        assert_eq!(
+            args.variable.unwrap(),
+            [
+                ("a".to_string(), "1".to_string()),
+                ("b".to_string(), "2".to_string())
+            ]
+        );
+        let args = Args::try_parse_from([
+            "pdftp",
+            "--input-filename",
+            "in",
+            "--output-filename",
+            "out",
+        ])
+        .unwrap();
+        assert!(args.variable.is_none());
+        for argv in [
+            vec!["pdftp", "-i", "in"],
+            vec!["pdftp", "-o", "out"],
+            vec!["pdftp", "-i", "in", "-o", "out", "-v", "ab"],
+        ] {
+            assert!(Args::try_parse_from(&argv).is_err(), "{argv:?}");
+        }
+    }
+}

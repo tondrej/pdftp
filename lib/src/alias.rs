@@ -52,3 +52,36 @@ impl Display for Alias {
         Display::fmt(&self.0, f)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Alias;
+    use std::collections::HashMap;
+
+    #[test]
+    fn parse() {
+        for s in ["a", "Z", "page1", "page_1-contents", "a-", "b_", "A1b2"] {
+            assert_eq!(s.parse::<Alias>().unwrap().as_str(), s);
+        }
+        for s in [
+            "", "5", "1a", "_a", "-a", "a.b", "a b", "a/b", "ä", "aä", "a\u{0}",
+        ] {
+            assert!(s.parse::<Alias>().is_err(), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn lookup_by_str() {
+        let mut map = HashMap::new();
+        map.insert("catalog".parse::<Alias>().unwrap(), 1);
+        assert_eq!(map.get("catalog"), Some(&1));
+        assert_eq!(map.get("pages"), None);
+    }
+
+    #[test]
+    fn format() {
+        let alias = "pages".parse::<Alias>().unwrap();
+        assert_eq!(alias.to_string(), "pages");
+        assert_eq!(format!("{alias:?}"), "\"pages\"");
+    }
+}

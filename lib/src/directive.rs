@@ -166,3 +166,126 @@ impl FromStr for Directive {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Directive, split_words};
+    use crate::obj_handle::ObjHandle;
+
+    #[test]
+    fn words() {
+        for (s, words) in [
+            ("", vec![]),
+            ("  \t ", vec![]),
+            ("ref a", vec!["ref", "a"]),
+            (" \tdef\t x  1 ", vec!["def", "x", "1"]),
+            (r#"def x "a b""#, vec!["def", "x", "a b"]),
+            (r#"def x """#, vec!["def", "x", ""]),
+            (r#"def x "a\"b\\c\d""#, vec!["def", "x", r#"a"b\cd"#]),
+            (r#""a b" c"#, vec!["a b", "c"]),
+            (r"include a\b.in", vec!["include", r"a\b.in"]),
+        ] {
+            assert_eq!(split_words(s).unwrap(), words, "{s:?}");
+        }
+        for s in [
+            r#"def x "abc"#,
+            r#"def x "a"b"#,
+            r#"def x a"b"#,
+            r#"def x "a\"#,
+        ] {
+            assert!(split_words(s).is_err(), "{s:?}");
+        }
+    }
+
+    fn parse(s: &str) -> Directive {
+        s.parse().unwrap_or_else(|_| panic!("{s:?}"))
+    }
+
+    #[test]
+    fn tags() {
+        assert!(matches!(parse("else"), Directive::Else));
+        assert!(matches!(parse("endif"), Directive::EndIf));
+        assert!(matches!(parse("stream"), Directive::Stream));
+        assert!(matches!(parse("endstream"), Directive::EndStream));
+        assert!(matches!(parse("streamlen"), Directive::StreamLen));
+        assert!(matches!(parse("xref"), Directive::XRef));
+        assert!(matches!(parse("prevxref"), Directive::PrevXRef));
+        assert!(matches!(parse("startxref"), Directive::StartXRef));
+        assert!(matches!(parse("trailer"), Directive::Trailer));
+        assert!(matches!(parse("trailersize"), Directive::TrailerSize));
+        assert!(
+            matches!(parse("header"), Directive::Header { version } if version.major == 1 && version.minor == 7)
+        );
+        assert!(
+            matches!(parse("header 2.0"), Directive::Header { version } if version.major == 2 && version.minor == 0)
+        );
+        assert!(matches!(parse("def x"), Directive::Def { name, value: None } if name == "x"));
+        assert!(
+            matches!(parse("def x 1"), Directive::Def { name, value: Some(v) } if name == "x" && v == "1")
+        );
+        assert!(matches!(parse("if x"), Directive::If { name, value: None } if name == "x"));
+        assert!(
+            matches!(parse(r#"if x "a b""#), Directive::If { value: Some(v), .. } if v == "a b")
+        );
+        assert!(matches!(parse("undef x"), Directive::Undef { name } if name == "x"));
+        assert!(matches!(parse("var x"), Directive::Var { name } if name == "x"));
+        assert!(
+            matches!(parse(r#"include "a b.in""#), Directive::Include { path } if path.to_str() == Some("a b.in"))
+        );
+        assert!(
+            matches!(parse("includeraw a.dat"), Directive::IncludeRaw { path } if path.to_str() == Some("a.dat"))
+        );
+        assert!(
+            matches!(parse("object a"), Directive::Object { handle: ObjHandle::Alias(a) } if a.as_str() == "a")
+        );
+        assert!(matches!(
+            parse("object 3 1"),
+            Directive::Object {
+                handle: ObjHandle::Id(3, 1)
+            }
+        ));
+        assert!(matches!(
+            parse("ref 3 0"),
+            Directive::Reference {
+                handle: ObjHandle::Id(3, 0)
+            }
+        ));
+        assert!(matches!(
+            parse("startxrefobj a"),
+            Directive::StartXRefObj {
+                handle: ObjHandle::Alias(_)
+            }
+        ));
+    }
+
+    #[test]
+    fn invalid_tags() {
+        for s in [
+            "",
+            "bogus",
+            "else x",
+            "xref 1",
+            "header 1",
+            "header 1.7 x",
+            "def",
+            "def x 1 2",
+            "if",
+            "if x 1 2",
+            "undef",
+            "undef x y",
+            "var",
+            "include",
+            "include a b",
+            "object",
+            "object 5",
+            "object 0 0",
+            "object 1 2 3",
+            "ref",
+            "ref 1 x",
+            "startxrefobj",
+            "streamlen 1",
+        ] {
+            assert!(s.parse::<Directive>().is_err(), "{s:?}");
+        }
+    }
+}

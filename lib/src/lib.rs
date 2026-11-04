@@ -25,7 +25,10 @@ pub enum Eol {
 mod tests {
     use crate::error::Error;
     use crate::processor::Processor;
+    use std::collections::HashMap;
     use std::fs;
+    use std::sync::Mutex;
+    use std::thread::ThreadId;
 
     fn run(name: &str, template: &str, variables: &[(&str, &str)]) -> String {
         try_run(name, template, variables).unwrap()
@@ -41,6 +44,20 @@ mod tests {
         template: &[u8],
         variables: &[(&str, &str)],
     ) -> Result<Vec<u8>, Error> {
+        // tests run in parallel and share the directory, so each name must belong to one test
+        static NAMES: Mutex<Option<HashMap<String, ThreadId>>> = Mutex::new(None);
+        let thread = std::thread::current().id();
+        let owner = *NAMES
+            .lock()
+            .unwrap()
+            .get_or_insert_with(HashMap::new)
+            .entry(name.to_string())
+            .or_insert(thread);
+        assert_eq!(
+            owner, thread,
+            "test file name {name:?} is used by another test"
+        );
+
         let dir = std::env::temp_dir().join(format!("pdftp-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let input = dir.join(format!("{name}.in"));
@@ -712,6 +729,369 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    fn test_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("pdftp-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn header() {
+        assert_eq!(
+            try_run_bytes("header_default", b"{{header}}\n", &[]).unwrap(),
+            b"%PDF-1.7\n%\xa0\xf2\xa4\xf4\n"
+        );
+        assert_eq!(
+            try_run_bytes("header_version", b"{{header 2.0}}", &[]).unwrap(),
+            b"%PDF-2.0\n%\xa0\xf2\xa4\xf4"
+        );
+        assert!(matches!(
+            try_run("header_invalid", "{{header 1.7.1}}", &[]),
+            Err(Error::InvalidDirective { .. })
+        ));
+    }
+
+    #[test]
+    fn variables() {
+        // def without a value keeps an existing value
+        assert_eq!(run("def_keep", "{{def x 1}}{{def x}}{{var x}}", &[]), "1");
+        assert_eq!(run("def_empty", "{{def y}}[{{var y}}]", &[]), "[]");
+        assert_eq!(
+            run("def_override", "{{def x 2}}{{var x}}", &[("x", "1")]),
+            "2"
+        );
+        assert_eq!(run("cli_value", "{{var x}}", &[("x", "a b=c")]), "a b=c");
+        for (name, template) in [
+            ("undef_cli", "{{undef x}}{{var x}}"),
+            ("undef_def", "{{def y 1}}{{undef y}}{{var y}}"),
+            ("var_missing", "{{var y}}"),
+        ] {
+            assert!(
+                matches!(
+                    try_run(name, template, &[("x", "1")]),
+                    Err(Error::VariableNotFound { .. })
+                ),
+                "{name}"
+            );
+        }
+        // tags in a skipped branch aren't processed
+        assert_eq!(
+            run("var_skipped", "{{if no}}{{var nope}}{{endif}}x", &[]),
+            "x"
+        );
+    }
+
+    #[test]
+    fn includeraw() {
+        let dir = test_dir().join("includeraw");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("raw.dat"), b"\x00\xff{{var x}}\\\r\n").unwrap();
+        let template = b"{{object a}}<</Length {{streamlen}}>>{{stream}}\n\
+            {{includeraw includeraw/raw.dat}}\n{{endstream}}";
+        assert_eq!(
+            try_run_bytes("includeraw", template, &[]).unwrap(),
+            b"1 0 obj<</Length 14>>stream\n\x00\xff{{var x}}\\\r\n\nendstream"
+        );
+        assert!(matches!(
+            try_run("includeraw_missing", "{{includeraw missing.dat}}", &[]),
+            Err(Error::Io(_))
+        ));
+        assert_eq!(
+            run(
+                "includeraw_skipped",
+                "{{if no}}{{includeraw missing.dat}}{{endif}}x",
+                &[]
+            ),
+            "x"
+        );
+    }
+
+    #[test]
+    fn include() {
+        let dir = test_dir().join("include_nested");
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        // paths are relative to the including file
+        fs::write(dir.join("sub/part.in"), "[{{include leaf.in}}]{{def x 1}}").unwrap();
+        fs::write(dir.join("sub/leaf.in"), "leaf{{endif}}").unwrap();
+        let template = "{{if yes}}{{include include_nested/sub/part.in}}{{var x}}";
+        assert_eq!(run("include_nested", template, &[("yes", "")]), "[leaf]1");
+        assert!(matches!(
+            try_run("include_missing", "{{include missing.in}}", &[]),
+            Err(Error::Io(_))
+        ));
+        assert_eq!(
+            run(
+                "include_skipped",
+                "{{if no}}{{include missing.in}}{{endif}}x",
+                &[]
+            ),
+            "x"
+        );
+    }
+
+    #[test]
+    fn startxrefobj() {
+        let template = "{{object a}}A\n{{object 2 0}}B\n{{startxrefobj a}}{{startxrefobj 2 0}}";
+        assert_eq!(
+            run("startxrefobj", template, &[]),
+            "1 0 objA\n2 0 objB\nstartxref\n0\nstartxref\n9\n"
+        );
+        // before the object is declared
+        for (name, template, message) in [
+            (
+                "startxrefobj_alias",
+                "{{startxrefobj a}}",
+                "Alias not found: \"a\"",
+            ),
+            (
+                "startxrefobj_id",
+                "{{startxrefobj 3 0}}",
+                "Object not found: 3, 0",
+            ),
+            (
+                "startxrefobj_ref",
+                "{{ref a}}{{startxrefobj a}}",
+                "Alias not found: \"a\"",
+            ),
+        ] {
+            let error = try_run(name, template, &[]).unwrap_err().to_string();
+            assert!(error.ends_with(message), "{error}");
+        }
+    }
+
+    #[test]
+    fn trailer() {
+        let template = "{{object catalog}}\n{{object pages}}\n{{ref font}}\n{{xref}}\n\
+            {{trailer}}\n{{trailersize}}";
+        let output = run("trailer", template, &[]);
+        assert!(
+            output.ends_with("\ntrailer <</Root 1 0 R /Size 4>>\n4"),
+            "{output}"
+        );
+        // the size counts objects so far, including ones only referenced
+        assert_eq!(
+            run("trailersize_ref", "{{ref a}}{{trailersize}}", &[]),
+            "1 0 R2"
+        );
+        assert_eq!(run("trailersize_none", "{{trailersize}}", &[]), "1");
+    }
+
+    #[test]
+    fn stream_line_breaks() {
+        for (name, template, expected) in [
+            (
+                "stream_cr",
+                "{{object a}}<</Length {{streamlen}}>>{{stream}}\rab\r{{endstream}}",
+                "1 0 obj<</Length 2>>stream\rab\rendstream",
+            ),
+            (
+                "stream_keyword_no_eol",
+                "{{object a}}<</Length {{streamlen}}>>{{stream}}ab\n{{endstream}}",
+                "1 0 obj<</Length 2>>streamab\nendstream",
+            ),
+            (
+                "stream_empty",
+                "{{object a}}<</Length {{streamlen}}>>{{stream}}\n{{endstream}}",
+                "1 0 obj<</Length 0>>stream\nendstream",
+            ),
+        ] {
+            assert_eq!(run(name, template, &[]), expected, "{name}");
+        }
+        for (name, template) in [
+            ("stream_outside_object", "{{stream}}"),
+            ("endstream_outside_object", "{{endstream}}"),
+        ] {
+            assert!(
+                matches!(
+                    try_run(name, template, &[]),
+                    Err(Error::InvalidDirective { .. })
+                ),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_tags() {
+        for (name, template, expected) in [
+            (
+                "tag_open_at_eof",
+                "ab{{object a",
+                "1:3: Invalid directive: \"object a\"",
+            ),
+            (
+                "tag_line_break",
+                "{{object\na}}",
+                "1:1: Invalid directive: \"object\"",
+            ),
+            (
+                "tag_unknown",
+                "{{bogus}}",
+                "1:1: Invalid directive: \"bogus\"",
+            ),
+            (
+                "tag_unknown_skipped",
+                "{{if no}}{{bogus}}{{endif}}",
+                "1:10: Invalid directive: \"bogus\"",
+            ),
+        ] {
+            let error = try_run(name, template, &[]).unwrap_err().to_string();
+            assert!(error.ends_with(&format!("{name}.in:{expected}")), "{error}");
+        }
+        // single braces and a lone closing pair are text
+        assert_eq!(
+            run("tag_braces", "<{a}> {{ref a}}} }}", &[]),
+            "<{a}> 1 0 R} }}"
+        );
+    }
+
+    fn find(data: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+        (from..=data.len().saturating_sub(needle.len())).find(|&i| data[i..].starts_with(needle))
+    }
+
+    fn number_at(data: &[u8], at: usize) -> usize {
+        let digits = data[at..].iter().take_while(|b| b.is_ascii_digit()).count();
+        std::str::from_utf8(&data[at..at + digits])
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+
+    /// Checks a finished PDF against itself: xref entries, startxref and /Prev offsets, and the
+    /// /Length of every stream. Returns the number of in-use xref entries.
+    fn check_pdf(data: &[u8]) -> usize {
+        let mut in_use = 0;
+        let mut at = 0;
+        while let Some(xref) = find(data, b"xref", at) {
+            at = xref + 4;
+            if xref > 0 && data[xref - 1].is_ascii_alphabetic() {
+                // the end of a startxref keyword
+                continue;
+            }
+            let mut line = xref + 5;
+            while data[line].is_ascii_digit() {
+                let start = number_at(data, line);
+                line = find(data, b" ", line).unwrap() + 1;
+                let count = number_at(data, line);
+                line = find(data, b"\n", line).unwrap() + 1;
+                for obj_num in start..start + count {
+                    let entry = &data[line..line + 20];
+                    assert!(
+                        entry.ends_with(b" \n") || entry.ends_with(b"\r\n"),
+                        "{entry:?}"
+                    );
+                    let (offset, gen_num) = (number_at(entry, 0), number_at(entry, 11));
+                    if entry[17] == b'n' {
+                        let declaration = format!("{obj_num} {gen_num} obj");
+                        assert!(
+                            data[offset..].starts_with(declaration.as_bytes()),
+                            "{declaration}"
+                        );
+                        in_use += 1;
+                    }
+                    line += 20;
+                }
+            }
+        }
+        for (keyword, length) in [(&b"startxref\n"[..], 10), (&b"/Prev "[..], 6)] {
+            let mut at = 0;
+            while let Some(found) = find(data, keyword, at) {
+                at = found + length;
+                assert!(
+                    data[number_at(data, at)..].starts_with(b"xref"),
+                    "{keyword:?}"
+                );
+            }
+        }
+        let mut at = 0;
+        while let Some(found) =
+            find(data, b">>\nstream", at).or_else(|| find(data, b">>stream", at))
+        {
+            let start = find(data, b"stream", found).unwrap() + 6;
+            let start = start
+                + if data[start..].starts_with(b"\r\n") {
+                    2
+                } else {
+                    1
+                };
+            let end = find(data, b"endstream", start).unwrap();
+            let length = end
+                - start
+                - [b"\r\n", &b"\n"[..], b"\r"]
+                    .iter()
+                    .find(|eol| data[..end].ends_with(eol))
+                    .map_or(0, |eol| eol.len());
+            let dictionary = (0..found)
+                .rev()
+                .find(|&i| data[i..].starts_with(b"/Length "))
+                .unwrap();
+            assert_eq!(number_at(data, dictionary + 8), length, "stream at {start}");
+            at = end;
+        }
+        in_use
+    }
+
+    #[test]
+    fn complete_pdfs() {
+        let example01 = try_run_bytes_file(
+            "../data/example01/example01.in",
+            "complete_example01",
+            &[("description", "Test")],
+        );
+        assert_eq!(check_pdf(&example01), 6);
+        let example02 =
+            try_run_bytes_file("../data/example02/example02.in", "complete_example02", &[]);
+        assert_eq!(check_pdf(&example02), 11);
+
+        let template = "{{header}}\n\
+            {{object catalog}}<</Pages {{ref pages}}>>\nendobj\n\
+            {{object pages}}<</Count 0>>\nendobj\n\
+            {{object contents}}<</Length {{streamlen}}>>\n{{stream}}\nBT ET\n{{endstream}}\nendobj\n\
+            {{xref}}\n{{trailer}}\n{{startxref}}\n%%EOF\n\
+            {{object pages}}<</Count 1 /Kids [{{ref page}}]>>\nendobj\n\
+            {{object page}}<</Contents {{ref contents}}>>\nendobj\n\
+            {{xref}}\ntrailer <</Root {{ref catalog}} /Size {{trailersize}} /Prev {{prevxref}}>>\n\
+            {{startxref}}\n%%EOF\n\
+            {{object contents}}<</Length {{streamlen}}>>\n{{stream}}\nBT /F1 12 Tf ET\n{{endstream}}\nendobj\n\
+            {{xref}}\n{{trailer}}\n{{startxref}}\n%%EOF\n";
+        assert_eq!(
+            check_pdf(&try_run_bytes("complete_incremental", template.as_bytes(), &[]).unwrap()),
+            6
+        );
+    }
+
+    #[test]
+    fn check_pdf_detects_errors() {
+        let good = try_run_bytes_file(
+            "../data/example01/example01.in",
+            "check_pdf_example01",
+            &[("description", "Test")],
+        );
+        let replace = |from: &[u8], to: &[u8]| {
+            let at = find(&good, from, 0).unwrap();
+            [&good[..at], to, &good[at + from.len()..]].concat()
+        };
+        for broken in [
+            replace(b"0000000015 00000 n", b"0000000016 00000 n"),
+            replace(b"startxref\n", b"startxref\n1"),
+            replace(b"/Length 34", b"/Length 35"),
+        ] {
+            assert!(std::panic::catch_unwind(|| check_pdf(&broken)).is_err());
+        }
+    }
+
+    fn try_run_bytes_file(input: &str, name: &str, variables: &[(&str, &str)]) -> Vec<u8> {
+        let output = test_dir().join(format!("{name}.pdf"));
+        let variables = variables
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let mut processor = Processor::new(input, &output, Some(variables)).unwrap();
+        processor.execute().unwrap();
+        drop(processor);
+        fs::read(&output).unwrap()
     }
 
     #[test]

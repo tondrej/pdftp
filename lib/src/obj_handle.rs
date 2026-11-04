@@ -35,3 +35,21 @@ impl FromStr for ObjHandle {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::ObjHandle;
+
+    #[test]
+    fn parse() {
+        assert!(
+            matches!("pages".parse(), Ok(ObjHandle::Alias(alias)) if alias.as_str() == "pages")
+        );
+        assert!(matches!("1 0".parse(), Ok(ObjHandle::Id(1, 0))));
+        assert!(matches!(" 12\t3 ".parse(), Ok(ObjHandle::Id(12, 3))));
+        assert!(matches!("1 65535".parse(), Ok(ObjHandle::Id(1, 65535))));
+        for s in ["", "5", "0 0", "1 65536", "1 -1", "a 0", "1 a", "1 0 0"] {
+            assert!(s.parse::<ObjHandle>().is_err(), "{s:?}");
+        }
+    }
+}
