@@ -657,6 +657,27 @@ mod tests {
     }
 
     #[test]
+    fn execute_twice() {
+        let dir = std::env::temp_dir().join(format!("pdftp-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let input = dir.join("execute_twice.in");
+        let output = dir.join("execute_twice.pdf");
+        let template = "{{object a}}<</Length {{streamlen}}>>{{stream}}\n".to_string()
+            + &"x".repeat(40)
+            + "\n{{endstream}}\n"
+            + &"y".repeat(18)
+            + "\n{{object b}}\n{{object c}}<</Length {{streamlen}}>>{{stream}}\n\
+            {{startxrefobj b}}{{endstream}}\n";
+        fs::write(&input, template).unwrap();
+        let mut processor = Processor::new(&input, &output, None).unwrap();
+        processor.execute().unwrap();
+        let first = fs::read(&output).unwrap();
+        processor.execute().unwrap();
+        assert_eq!(fs::read(&output).unwrap(), first);
+        assert!(first.ends_with(b"<</Length 13>>stream\nstartxref\n98\nendstream\n"));
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",

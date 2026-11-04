@@ -22,6 +22,8 @@ pub enum XrefError {
 pub struct Sections {
     sections: Vec<HashMap<Key, Obj>>,
     xref_offsets: Vec<usize>,
+    // stream lengths of each section, measured in the previous pass
+    measured: Vec<HashMap<Key, usize>>,
 }
 
 impl Default for Sections {
@@ -35,7 +37,24 @@ impl Sections {
         Self {
             sections: vec![HashMap::new()],
             xref_offsets: vec![],
+            measured: vec![],
         }
+    }
+
+    /// Starts the sections over for the next pass, keeping the stream lengths measured so far.
+    pub fn restart(&mut self) {
+        self.measured = self
+            .sections
+            .iter()
+            .map(|section| {
+                section
+                    .iter()
+                    .filter_map(|(key, obj)| Some((*key, obj.stream_len?)))
+                    .collect()
+            })
+            .collect();
+        self.sections = vec![HashMap::new()];
+        self.xref_offsets.clear();
     }
 
     pub fn all(&self) -> impl Iterator<Item = &Obj> {
@@ -88,8 +107,13 @@ impl Sections {
             .any(|section| section.get(&key).is_some_and(|obj| obj.alias.is_some()))
     }
 
-    pub fn stream_len(&self, index: usize, key: Key) -> Option<usize> {
-        self.sections.get(index)?.get(&key)?.stream_len
+    /// The length of the stream of `key` in the open section, measured in this pass if the
+    /// stream has already ended, otherwise in the previous pass.
+    pub fn stream_len(&self, key: Key) -> Option<usize> {
+        self.current()
+            .get(&key)
+            .and_then(|obj| obj.stream_len)
+            .or_else(|| self.measured.get(self.index())?.get(&key).copied())
     }
 
     /// The entries of the xref table closing the open section, sorted by object number.

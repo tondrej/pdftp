@@ -34,8 +34,6 @@ pub struct Processor {
     object: Option<(ObjNum, GenNum)>,
     readers: Vec<ByteReader<File>>,
     sections: Sections,
-    // the sections of the measuring pass, for stream lengths needed before the stream
-    first_pass_sections: Sections,
     stream_offset: Option<usize>,
     output_path: PathBuf,
     variables: HashMap<String, String>,
@@ -103,7 +101,6 @@ impl Processor {
         Ok(Self {
             readers: vec![],
             sections: Sections::new(),
-            first_pass_sections: Sections::new(),
             stream_offset: None,
             output_path: output_path.as_ref().to_path_buf(),
             writer: None,
@@ -454,11 +451,7 @@ impl Processor {
         let Some(key) = self.object else {
             return Err(Error::invalid_directive(self));
         };
-        let index = self.sections.index();
-        let stream_len = self
-            .sections
-            .stream_len(index, key)
-            .or_else(|| self.first_pass_sections.stream_len(index, key));
+        let stream_len = self.sections.stream_len(key);
         match (stream_len, self.pass) {
             (Some(stream_len), _) => {
                 self.write_all(format!("{}", stream_len).as_bytes())?;
@@ -627,7 +620,6 @@ impl Processor {
         if !self.conditionals.is_empty() {
             return Err(Error::eof(self));
         }
-        self.first_pass_sections = std::mem::take(&mut self.sections);
 
         self.writer = Some(BufWriter::new(File::create(temp_path)?));
         self.reset(Pass::Second)?;
@@ -654,7 +646,10 @@ impl Processor {
         self.variables = self.initial_variables.clone();
         self.conditionals.clear();
         self.conditionals_result = true;
-        self.sections = Sections::new();
+        match mode {
+            Pass::First => self.sections = Sections::new(),
+            Pass::Second => self.sections.restart(),
+        }
         self.stream_offset = None;
         self.object = None;
         self.last_eol = None;
