@@ -270,8 +270,8 @@ impl Processor {
 
     fn process_else_directive(&mut self) -> Result<(), Error> {
         let conditional = match self.conditionals.last_mut() {
-            Some(conditional) => conditional,
-            None => return Err(Error::invalid_directive(self)),
+            Some(conditional) if conditional.on => conditional,
+            _ => return Err(Error::invalid_directive(self)),
         };
         conditional.on = false;
         self.conditionals_result = self.eval_conditionals();

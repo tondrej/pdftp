@@ -545,6 +545,31 @@ mod tests {
     }
 
     #[test]
+    fn invalid_else() {
+        for (name, template, position) in [
+            (
+                "double_else",
+                "{{if x}}A{{else}}B{{else}}C{{endif}}",
+                "1:19",
+            ),
+            (
+                "double_else_skipped",
+                "{{if x}}{{if y}}{{else}}{{else}}{{endif}}{{endif}}",
+                "1:25",
+            ),
+            ("else_without_if", "A{{else}}", "1:2"),
+        ] {
+            let error = try_run(name, template, &[]).unwrap_err().to_string();
+            assert!(
+                error.ends_with(&format!(
+                    "{name}.in:{position}: Invalid directive: \"else\""
+                )),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",
