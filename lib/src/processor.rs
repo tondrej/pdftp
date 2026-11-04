@@ -5,6 +5,7 @@ use crate::directive::{Directive, ENDSTREAM, STREAM};
 use crate::error::Error;
 use crate::obj::Obj;
 use crate::obj_handle::ObjHandle;
+use crate::sections::{Sections, XrefError};
 use crate::source_file::SourceFile;
 use crate::state::StateEnum;
 use crate::version::Version;
@@ -30,18 +31,15 @@ pub struct Processor {
     initial_variables: HashMap<String, String>,
     last_eol: Option<Eol>,
     pass: Pass,
-    prev_xref_offset: Option<usize>,
     object: Option<(ObjNum, GenNum)>,
     readers: Vec<ByteReader<File>>,
-    // objects declared or first referenced in each xref section, the last one is still open
-    sections: Vec<HashMap<(ObjNum, GenNum), Obj>>,
+    sections: Sections,
     // the sections of the measuring pass, for stream lengths needed before the stream
-    first_pass_sections: Vec<HashMap<(ObjNum, GenNum), Obj>>,
+    first_pass_sections: Sections,
     stream_offset: Option<usize>,
     output_path: PathBuf,
     variables: HashMap<String, String>,
     writer: Option<BufWriter<File>>,
-    xref_offset: usize,
     pub(crate) offset: usize,
     pub(crate) source_file: SourceFile,
     pub(crate) state: StateEnum,
@@ -104,13 +102,12 @@ impl Processor {
         };
         Ok(Self {
             readers: vec![],
-            sections: vec![HashMap::new()],
-            first_pass_sections: vec![],
+            sections: Sections::new(),
+            first_pass_sections: Sections::new(),
             stream_offset: None,
             output_path: output_path.as_ref().to_path_buf(),
             writer: None,
             pass: Pass::First,
-            prev_xref_offset: None,
             conditionals: vec![],
             conditionals_result: true,
             includes: vec![],
@@ -124,7 +121,6 @@ impl Processor {
             state_data: Vec::with_capacity(255),
             source_file,
             offset: 0,
-            xref_offset: 0,
             last_eol: None,
         })
     }
@@ -179,57 +175,8 @@ impl Processor {
         Ok(())
     }
 
-    pub fn write_xref_table(&mut self) -> Result<(), Error> {
-        let mut objects = self
-            .sections
-            .last()
-            .unwrap()
-            .values()
-            .cloned()
-            .collect::<Vec<Obj>>();
-        objects.sort_by_key(|obj| (obj.obj_num, obj.gen_num));
-        if let Some(pair) = objects
-            .windows(2)
-            .find(|pair| pair[0].obj_num == pair[1].obj_num)
-        {
-            return Err(Error::duplicate_object(
-                self,
-                pair[0].obj_num,
-                pair[0].gen_num,
-                pair[1].gen_num,
-            ));
-        }
-        let undeclared = objects
-            .iter()
-            .filter(|obj| obj.offset.is_none())
-            .find_map(|obj| {
-                self.all_objects()
-                    .find(|other| {
-                        other.obj_num == obj.obj_num
-                            && other.gen_num != obj.gen_num
-                            && other.offset.is_some()
-                    })
-                    .map(|other| (obj.obj_num, obj.gen_num, other.gen_num))
-            });
-        if let Some((obj_num, gen_num1, gen_num2)) = undeclared {
-            return Err(Error::undeclared_generation(
-                self, obj_num, gen_num1, gen_num2,
-            ));
-        }
-
+    fn write_xref_table(&mut self, objects: &[Obj]) -> Result<(), Error> {
         self.write_all(b"xref")?;
-        if self.xrefs() == 0 {
-            objects.insert(
-                0,
-                Obj {
-                    obj_num: 0,
-                    gen_num: 65535,
-                    offset: Some(0),
-                    alias: None,
-                    stream_len: None,
-                },
-            );
-        }
         let sub_sections = objects.chunk_by(|a, b| b.obj_num == a.obj_num + 1);
         for sub_section in sub_sections {
             let mut first = true;
@@ -248,7 +195,6 @@ impl Processor {
                 self.write_all(format!("\n{:010} {:05} {} ", offset, gen_num, kind).as_bytes())?;
             }
         }
-        self.sections.push(HashMap::new());
         Ok(())
     }
 
@@ -267,29 +213,6 @@ impl Processor {
 
     fn get_variable(&self, name: &str) -> Option<String> {
         self.variables.get(name).cloned()
-    }
-
-    fn get_max_obj_num(&self) -> ObjNum {
-        self.all_objects().map(|obj| obj.obj_num).max().unwrap_or(0)
-    }
-
-    fn all_objects(&self) -> impl Iterator<Item = &Obj> {
-        self.sections.iter().flat_map(|section| section.values())
-    }
-
-    fn find_object(&self, key: (ObjNum, GenNum)) -> Option<&Obj> {
-        self.sections
-            .iter()
-            .rev()
-            .find_map(|section| section.get(&key))
-    }
-
-    fn current_section(&mut self) -> &mut HashMap<(ObjNum, GenNum), Obj> {
-        self.sections.last_mut().unwrap()
-    }
-
-    fn xrefs(&self) -> usize {
-        self.sections.len() - 1
     }
 
     fn process_def_directive(&mut self, name: &str, value: Option<&str>) -> Result<(), Error> {
@@ -334,7 +257,7 @@ impl Processor {
                 };
                 if let Some(stream_offset) = self.stream_offset.take() {
                     let stream_len = (self.offset - stream_offset).saturating_sub(eol_size);
-                    if let Some(obj) = self.current_section().get_mut(&key) {
+                    if let Some(obj) = self.sections.current_mut().get_mut(&key) {
                         obj.stream_len = Some(stream_len);
                     }
                     if matches!(self.pass, Pass::First) {
@@ -437,7 +360,7 @@ impl Processor {
     fn ensure_object(&mut self, handle: &ObjHandle) -> (ObjNum, GenNum) {
         let key = match handle {
             ObjHandle::Alias(alias) => {
-                let max_obj_num = self.get_max_obj_num();
+                let max_obj_num = self.sections.max_obj_num();
                 *self
                     .aliases
                     .entry(alias.clone())
@@ -445,33 +368,31 @@ impl Processor {
             }
             ObjHandle::Id(obj_num, gen_num) => (*obj_num, *gen_num),
         };
-        if self.find_object(key).is_none() {
+        if self.sections.find(key).is_none() {
             let obj = new_obj(key, handle);
-            self.current_section().insert(key, obj);
+            self.sections.current_mut().insert(key, obj);
         }
         key
     }
 
     fn process_object_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
         if let ObjHandle::Id(obj_num, gen_num) = handle
-            && self.sections.iter().any(|section| {
-                section
-                    .get(&(*obj_num, *gen_num))
-                    .is_some_and(|obj| obj.alias.is_some())
-            })
+            && self.sections.is_aliased((*obj_num, *gen_num))
         {
             return Err(Error::invalid_directive(self));
         }
         let key = self.ensure_object(handle);
         if self
-            .current_section()
+            .sections
+            .current()
             .get(&key)
             .is_some_and(|obj| obj.offset.is_some())
         {
             return Err(Error::invalid_directive(self));
         }
         let offset = self.offset;
-        self.current_section()
+        self.sections
+            .current_mut()
             .entry(key)
             .or_insert_with(|| new_obj(key, handle))
             .offset = Some(offset);
@@ -487,22 +408,17 @@ impl Processor {
     }
 
     fn process_startxref_directive(&mut self) -> Result<(), Error> {
-        if self.xrefs() == 0 || !self.sections.last().unwrap().is_empty() {
-            return Err(Error::invalid_directive(self));
+        match self.sections.xref_offset() {
+            Some(xref_offset) if self.sections.current().is_empty() => {
+                Ok(self.write_all(format!("startxref\n{}", xref_offset).as_bytes())?)
+            }
+            _ => Err(Error::invalid_directive(self)),
         }
-        self.write_all(format!("startxref\n{}", self.xref_offset).as_bytes())?;
-        Ok(())
     }
 
     fn process_startxrefobj_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
         let key = self.ensure_object(handle);
-        let offset = self
-            .sections
-            .iter()
-            .rev()
-            .filter_map(|section| section.get(&key))
-            .find_map(|obj| obj.offset);
-        match offset {
+        match self.sections.declared_offset(key) {
             Some(offset) => Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?),
             None => Err(Error::handle_not_found(self, handle)),
         }
@@ -538,16 +454,11 @@ impl Processor {
         let Some(key) = self.object else {
             return Err(Error::invalid_directive(self));
         };
-        let index = self.xrefs();
-        let stream_len = self.sections[index]
-            .get(&key)
-            .and_then(|obj| obj.stream_len)
-            .or_else(|| {
-                self.first_pass_sections
-                    .get(index)
-                    .and_then(|section| section.get(&key))
-                    .and_then(|obj| obj.stream_len)
-            });
+        let index = self.sections.index();
+        let stream_len = self
+            .sections
+            .stream_len(index, key)
+            .or_else(|| self.first_pass_sections.stream_len(index, key));
         match (stream_len, self.pass) {
             (Some(stream_len), _) => {
                 self.write_all(format!("{}", stream_len).as_bytes())?;
@@ -561,7 +472,7 @@ impl Processor {
     fn process_trailer_directive(&mut self) -> Result<(), Error> {
         match self.aliases.get("catalog") {
             Some((obj_num, gen_num)) => {
-                let prev = match self.prev_xref_offset {
+                let prev = match self.sections.prev_xref_offset() {
                     Some(offset) => format!(" /Prev {}", offset),
                     None => String::new(),
                 };
@@ -570,7 +481,7 @@ impl Processor {
                         r"trailer <</Root {0} {1} R /Size {2}{3}>>",
                         obj_num,
                         gen_num,
-                        self.get_max_obj_num() + 1,
+                        self.sections.max_obj_num() + 1,
                         prev
                     )
                     .as_bytes(),
@@ -582,7 +493,7 @@ impl Processor {
     }
 
     fn process_trailersize_directive(&mut self) -> Result<(), Error> {
-        self.write_all(format!("{}", self.get_max_obj_num() + 1).as_bytes())?;
+        self.write_all(format!("{}", self.sections.max_obj_num() + 1).as_bytes())?;
         Ok(())
     }
 
@@ -602,16 +513,34 @@ impl Processor {
     }
 
     fn process_prevxref_directive(&mut self) -> Result<(), Error> {
-        match self.prev_xref_offset {
+        match self.sections.prev_xref_offset() {
             Some(offset) => Ok(self.write_all(format!("{}", offset).as_bytes())?),
             None => Err(Error::invalid_directive(self)),
         }
     }
 
     fn process_xref_directive(&mut self) -> Result<(), Error> {
-        self.prev_xref_offset = (self.xrefs() > 0).then_some(self.xref_offset);
-        self.xref_offset = self.offset;
-        self.write_xref_table()
+        let objects = match self.sections.xref_entries() {
+            Ok(objects) => objects,
+            Err(XrefError::DuplicateObject {
+                obj_num,
+                gen_num1,
+                gen_num2,
+            }) => return Err(Error::duplicate_object(self, obj_num, gen_num1, gen_num2)),
+            Err(XrefError::UndeclaredGeneration {
+                obj_num,
+                gen_num1,
+                gen_num2,
+            }) => {
+                return Err(Error::undeclared_generation(
+                    self, obj_num, gen_num1, gen_num2,
+                ));
+            }
+        };
+        let offset = self.offset;
+        self.write_xref_table(&objects)?;
+        self.sections.close(offset);
+        Ok(())
     }
 
     pub fn process_directive(&mut self, directive: &Directive) -> Result<StateEnum, Error> {
@@ -725,16 +654,15 @@ impl Processor {
         self.variables = self.initial_variables.clone();
         self.conditionals.clear();
         self.conditionals_result = true;
-        self.sections = vec![HashMap::new()];
+        self.sections = Sections::new();
         self.stream_offset = None;
-        self.prev_xref_offset = None;
         self.object = None;
         self.last_eol = None;
         Ok(())
     }
 
     pub fn objects(&self) -> impl Iterator<Item = &Obj> {
-        self.all_objects()
+        self.sections.all()
     }
 
     pub fn variables(&self) -> impl Iterator<Item = (&String, &String)> {

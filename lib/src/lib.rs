@@ -6,6 +6,7 @@ pub mod error;
 mod obj;
 mod obj_handle;
 pub mod processor;
+mod sections;
 mod source_file;
 mod state;
 mod version;
