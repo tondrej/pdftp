@@ -1,4 +1,5 @@
 mod alias;
+mod byte_reader;
 mod conditional;
 mod directive;
 pub mod error;
@@ -30,6 +31,15 @@ mod tests {
     }
 
     fn try_run(name: &str, template: &str, variables: &[(&str, &str)]) -> Result<String, Error> {
+        let output = try_run_bytes(name, template.as_bytes(), variables)?;
+        Ok(String::from_utf8(output).unwrap())
+    }
+
+    fn try_run_bytes(
+        name: &str,
+        template: &[u8],
+        variables: &[(&str, &str)],
+    ) -> Result<Vec<u8>, Error> {
         let dir = std::env::temp_dir().join(format!("pdftp-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let input = dir.join(format!("{name}.in"));
@@ -42,7 +52,7 @@ mod tests {
         let mut processor = Processor::new(&input, &output, Some(variables))?;
         processor.execute()?;
         drop(processor);
-        Ok(fs::read_to_string(&output)?)
+        Ok(fs::read(&output)?)
     }
 
     #[test]
@@ -567,6 +577,30 @@ mod tests {
                 "{error}"
             );
         }
+    }
+
+    #[test]
+    fn binary_bytes() {
+        let template = b"%\xe2\xe3\xcf\xd3\n(caf\xe9) (\xff\xfe\x80)\n{{object a}}<</Length {{streamlen}}>>{{stream}}\n\x00\xe9\xff\n{{endstream}}";
+        assert_eq!(
+            try_run_bytes("binary_bytes", template, &[]).unwrap(),
+            b"%\xe2\xe3\xcf\xd3\n(caf\xe9) (\xff\xfe\x80)\n1 0 obj<</Length 3>>stream\n\x00\xe9\xff\nendstream"
+        );
+        assert_eq!(
+            run("utf8_text", "(café ✓) {{def t \"čaj ✓\"}}{{var t}}", &[]),
+            "(café ✓) čaj ✓"
+        );
+        assert!(matches!(
+            try_run_bytes("latin1_in_tag", b"{{def t \"caf\xe9\"}}", &[]),
+            Err(Error::InvalidDirective { .. })
+        ));
+        let error = try_run("utf8_column", "é✓{{bogus}}", &[])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.ends_with("utf8_column.in:1:3: Invalid directive: \"bogus\""),
+            "{error}"
+        );
     }
 
     #[test]

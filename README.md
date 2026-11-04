@@ -33,6 +33,9 @@ tool replaces `{{name}}`-style tags in the input with calculated results.
 
 ## Tag arguments
 
+Text outside tags is copied byte for byte, so a template may contain any bytes, e.g. binary data or Latin-1 strings.
+A tag itself must be valid UTF-8.
+
 Words in a tag are separated by any whitespace (spaces or tabs). To use a value or path containing whitespace, put it
 in double quotes, e.g. `{{if title "Hello World"}}` or `{{include "my part.in"}}`. Inside quotes, `\x` stands for `x`,
 so `\"` is a quote and `\\` is a backslash. A tag can't span lines or contain `}}`, even in quotes.

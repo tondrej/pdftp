@@ -5,4 +5,3 @@ edition = "2024"
 
 [dependencies]
 thiserror = "2.0.18"
-char_reader = "0.1.1"

@@ -107,7 +107,7 @@ impl Error {
     pub fn invalid_directive(processor: &Processor) -> Error {
         Error::InvalidDirective {
             source_file: location(processor),
-            directive: processor.state_data.clone(),
+            directive: String::from_utf8_lossy(&processor.state_data).into_owned(),
         }
     }
 

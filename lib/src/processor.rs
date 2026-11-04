@@ -1,4 +1,5 @@
 use crate::alias::Alias;
+use crate::byte_reader::ByteReader;
 use crate::conditional::Conditional;
 use crate::directive::{Directive, ENDSTREAM, STREAM};
 use crate::error::Error;
@@ -8,7 +9,6 @@ use crate::source_file::SourceFile;
 use crate::state::StateEnum;
 use crate::version::Version;
 use crate::{Eol, GenNum, ObjNum};
-use char_reader::CharReader;
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::fs::File;
@@ -35,7 +35,7 @@ pub struct Processor {
     prev_xref_offset: Option<usize>,
     object: Option<(ObjNum, GenNum)>,
     objects: HashMap<(ObjNum, GenNum), Obj>,
-    readers: Vec<CharReader<BufReader<File>>>,
+    readers: Vec<ByteReader<File>>,
     stream_lens: HashMap<usize, usize>,
     output_path: PathBuf,
     variables: HashMap<String, String>,
@@ -45,7 +45,7 @@ pub struct Processor {
     pub(crate) offset: usize,
     pub(crate) source_file: SourceFile,
     pub(crate) state: StateEnum,
-    pub(crate) state_data: String,
+    pub(crate) state_data: Vec<u8>,
     pub(crate) state_offset: usize,
     pub(crate) state_position: (usize, usize),
 }
@@ -122,7 +122,7 @@ impl Processor {
             state: StateEnum::new(),
             state_offset: 0,
             state_position: (1, 1),
-            state_data: String::with_capacity(255),
+            state_data: Vec::with_capacity(255),
             source_file,
             offset: 0,
             xref_offset: 0,
@@ -131,34 +131,35 @@ impl Processor {
         })
     }
 
-    pub fn mut_reader(&mut self) -> &mut CharReader<BufReader<File>> {
+    pub fn mut_reader(&mut self) -> &mut ByteReader<File> {
         self.readers.last_mut().unwrap()
     }
 
-    pub fn peek_char(&mut self) -> Result<Option<char>, Error> {
-        Ok(self.mut_reader().peek_char()?)
+    pub fn peek_byte(&mut self) -> Result<Option<u8>, Error> {
+        Ok(self.mut_reader().peek_byte()?)
     }
 
-    pub fn peek_char_is(&mut self, chars: &[char]) -> Result<bool, Error> {
-        if let Some(c) = self.peek_char()? {
-            Ok(chars.contains(&c))
+    pub fn peek_byte_is(&mut self, bytes: &[u8]) -> Result<bool, Error> {
+        if let Some(b) = self.peek_byte()? {
+            Ok(bytes.contains(&b))
         } else {
             Ok(false)
         }
     }
 
-    pub fn next_char(&mut self) -> Result<Option<char>, Error> {
-        let c = self.mut_reader().next_char()?;
-        if c.is_some_and(|c| c != '\n' && c != '\r') {
+    pub fn next_byte(&mut self) -> Result<Option<u8>, Error> {
+        let b = self.mut_reader().next_byte()?;
+        // UTF-8 continuation bytes don't start a new column
+        if b.is_some_and(|b| b != b'\n' && b != b'\r' && b & 0xc0 != 0x80) {
             self.source_file.next_column();
         }
-        Ok(c)
+        Ok(b)
     }
 
-    pub fn next_char_is(&mut self, chars: &[char]) -> Result<bool, Error> {
-        let result = self.peek_char_is(chars)?;
+    pub fn next_byte_is(&mut self, bytes: &[u8]) -> Result<bool, Error> {
+        let result = self.peek_byte_is(bytes)?;
         if result {
-            self.next_char()?;
+            self.next_byte()?;
         }
         Ok(result)
     }
@@ -166,13 +167,13 @@ impl Processor {
     pub fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
         self.source_file.next_line();
         let offset = self.offset;
-        let chars = match eol {
-            Eol::Cr => "\r",
-            Eol::Lf => "\n",
-            Eol::CrLf => "\r\n",
+        let bytes: &[u8] = match eol {
+            Eol::Cr => b"\r",
+            Eol::Lf => b"\n",
+            Eol::CrLf => b"\r\n",
         };
-        for c in chars.chars() {
-            self.process_char(c)?;
+        for &b in bytes {
+            self.process_byte(b)?;
         }
         if self.offset != offset {
             self.last_eol = Some(eol);
@@ -236,14 +237,12 @@ impl Processor {
         self.conditionals.iter().all(|c| c.matches == c.on)
     }
 
-    pub fn process_char(&mut self, c: char) -> Result<(), Error> {
+    pub fn process_byte(&mut self, b: u8) -> Result<(), Error> {
         if !self.conditionals_result {
             return Ok(());
         }
 
-        let mut buf = [0u8; 4];
-        let data = c.encode_utf8(&mut buf);
-        Ok(self.write_all(data.as_bytes())?)
+        Ok(self.write_all(&[b])?)
     }
 
     fn get_variable(&self, name: &str) -> Option<String> {
@@ -329,7 +328,7 @@ impl Processor {
         Ok(())
     }
 
-    fn save_context(&mut self) -> Result<(SourceFile, StateEnum, String), Error> {
+    fn save_context(&mut self) -> Result<(SourceFile, StateEnum, Vec<u8>), Error> {
         let save_source_file = self.source_file.clone();
         let save_state = self.state.clone();
         let save_state_data = self.state_data.clone();
@@ -346,9 +345,8 @@ impl Processor {
         self.source_file = source_file;
         self.state = StateEnum::new();
         self.state_data.clear();
-        self.readers.push(CharReader::new(BufReader::new(File::open(
-            &self.source_file.path,
-        )?)));
+        self.readers
+            .push(ByteReader::new(File::open(&self.source_file.path)?));
         Ok(())
     }
 
@@ -356,7 +354,7 @@ impl Processor {
         &mut self,
         save_source_file: SourceFile,
         save_state: StateEnum,
-        save_state_data: String,
+        save_state_data: Vec<u8>,
     ) {
         self.state_data = save_state_data;
         self.state = save_state;
@@ -483,15 +481,15 @@ impl Processor {
         match self.object {
             Some((obj_num, gen_num)) => {
                 self.write_all(STREAM.as_bytes())?;
-                if self.peek_char_is(&['\r', '\n'])? {
-                    match self.next_char()? {
-                        Some('\r') if self.next_char_is(&['\n'])? => {
+                if self.peek_byte_is(b"\r\n")? {
+                    match self.next_byte()? {
+                        Some(b'\r') if self.next_byte_is(b"\n")? => {
                             self.next_line(Eol::CrLf)?;
                         }
-                        Some('\r') => {
+                        Some(b'\r') => {
                             self.next_line(Eol::Cr)?;
                         }
-                        Some('\n') => {
+                        Some(b'\n') => {
                             self.next_line(Eol::Lf)?;
                         }
                         _ => {}
@@ -674,9 +672,7 @@ impl Processor {
     }
 
     fn reset(&mut self, mode: Pass) -> Result<(), Error> {
-        self.readers = vec![CharReader::new(BufReader::new(File::open(
-            &self.source_file.path,
-        )?))];
+        self.readers = vec![ByteReader::new(File::open(&self.source_file.path)?)];
         self.includes = vec![self.source_file.path.clone()];
         self.pass = mode;
         self.state = StateEnum::new();

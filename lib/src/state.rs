@@ -1,4 +1,5 @@
 use crate::Eol;
+use crate::directive::Directive;
 use crate::error::Error;
 use crate::processor::Processor;
 use std::fmt::{Display, Formatter};
@@ -62,28 +63,28 @@ impl StateEnum {
 impl State<NormalState> {
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         let position = (processor.source_file.line, processor.source_file.column);
-        match processor.next_char()? {
-            Some(c) => match c {
-                '\n' => {
+        match processor.next_byte()? {
+            Some(b) => match b {
+                b'\n' => {
                     processor.next_line(Eol::Lf)?;
                     Ok(StateEnum::new())
                 }
-                '\r' if processor.next_char_is(&['\n'])? => {
+                b'\r' if processor.next_byte_is(b"\n")? => {
                     processor.next_line(Eol::CrLf)?;
                     Ok(StateEnum::new())
                 }
-                '\r' => {
+                b'\r' => {
                     processor.next_line(Eol::Cr)?;
                     Ok(StateEnum::new())
                 }
-                '\\' => Ok(self.begin_escaped()),
-                '{' if processor.next_char_is(&['{'])? => {
+                b'\\' => Ok(self.begin_escaped()),
+                b'{' if processor.next_byte_is(b"{")? => {
                     processor.state_offset = processor.offset;
                     processor.state_position = position;
                     Ok(self.begin_directive())
                 }
                 _ => {
-                    processor.process_char(c)?;
+                    processor.process_byte(b)?;
                     Ok(StateEnum::new())
                 }
             },
@@ -112,14 +113,14 @@ impl State<NormalState> {
 
 impl State<EscapedState> {
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
-        match processor.next_char()? {
-            Some('\n') => self.continue_line(processor),
-            Some('\r') => {
-                processor.next_char_is(&['\n'])?;
+        match processor.next_byte()? {
+            Some(b'\n') => self.continue_line(processor),
+            Some(b'\r') => {
+                processor.next_byte_is(b"\n")?;
                 self.continue_line(processor)
             }
-            Some(c) => {
-                processor.process_char(c)?;
+            Some(b) => {
+                processor.process_byte(b)?;
                 Ok(self.end_escape())
             }
             None => Err(Error::eof(processor)),
@@ -128,8 +129,8 @@ impl State<EscapedState> {
 
     fn continue_line(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         processor.source_file.next_line();
-        while let Some(' ') = processor.peek_char()? {
-            processor.next_char()?;
+        while let Some(b' ') = processor.peek_byte()? {
+            processor.next_byte()?;
         }
         Ok(self.end_escape())
     }
@@ -141,16 +142,16 @@ impl State<EscapedState> {
 
 impl State<DirectiveState> {
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
-        match processor.next_char()? {
-            Some('}') if processor.next_char_is(&['}'])? => {
-                let directive = processor
-                    .state_data
-                    .parse()
-                    .map_err(|_| Error::invalid_directive(processor))?;
+        match processor.next_byte()? {
+            Some(b'}') if processor.next_byte_is(b"}")? => {
+                let directive = std::str::from_utf8(&processor.state_data)
+                    .ok()
+                    .and_then(|s| s.parse::<Directive>().ok())
+                    .ok_or_else(|| Error::invalid_directive(processor))?;
                 processor.process_directive(&directive)
             }
-            Some(c) if c != '\n' && c != '\r' => {
-                processor.state_data.push(c);
+            Some(b) if b != b'\n' && b != b'\r' => {
+                processor.state_data.push(b);
                 Ok(StateEnum::Directive(State {
                     _state: PhantomData,
                 }))
