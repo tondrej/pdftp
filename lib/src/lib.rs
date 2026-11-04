@@ -235,17 +235,42 @@ mod tests {
             run("id_then_alias", "{{object 1 0}}X\n{{object a}}A", &[]),
             "1 0 objX\n2 0 objA"
         );
+        for (name, template, directive) in [
+            (
+                "redefine_id_one_section",
+                "{{object 1 0}}X\n{{object 1 0}}Y",
+                "object 1 0",
+            ),
+            (
+                "redefine_alias_one_section",
+                "{{object a}}X\n{{object a}}Y",
+                "object a",
+            ),
+        ] {
+            let error = try_run(name, template, &[]).unwrap_err().to_string();
+            assert!(
+                error.ends_with(&format!(
+                    "{name}.in:2:1: Invalid directive: \"{directive}\""
+                )),
+                "{error}"
+            );
+        }
+        let xref = "xref\n0 2\n0000000000 65535 f \n0000000000 00000 n \n";
         assert_eq!(
-            run("redefine_id", "{{object 1 0}}X\n{{object 1 0}}Y", &[]),
-            "1 0 objX\n1 0 objY"
+            run(
+                "redefine_id",
+                "{{object 1 0}}X\n{{xref}}\n{{object 1 0}}Y",
+                &[]
+            ),
+            format!("1 0 objX\n{xref}1 0 objY")
         );
         assert_eq!(
             run(
                 "redefine_alias",
-                "{{object a}}X\n{{object a}}Y\n{{ref 1 0}}",
+                "{{object a}}X\n{{xref}}\n{{object a}}Y\n{{ref 1 0}}",
                 &[]
             ),
-            "1 0 objX\n1 0 objY\n1 0 R"
+            format!("1 0 objX\n{xref}1 0 objY\n1 0 R")
         );
     }
 
@@ -416,10 +441,11 @@ mod tests {
             )
         };
         for handle in ["1 0", "a"] {
-            let template = stream(handle, "abc") + &stream(handle, "abcdefgh");
+            let template = stream(handle, "abc") + "{{xref}}\n" + &stream(handle, "abcdefgh");
             assert_eq!(
                 run("redefined_stream", &template, &[]),
                 "1 0 obj<</Length 3>>stream\nabc\nendstream\n\
+                xref\n0 2\n0000000000 65535 f \n0000000000 00000 n \n\
                 1 0 obj<</Length 8>>stream\nabcdefgh\nendstream\n"
             );
         }

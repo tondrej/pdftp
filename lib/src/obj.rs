@@ -7,6 +7,5 @@ pub struct Obj {
     pub gen_num: GenNum,
     pub offset: Option<usize>,
     pub alias: Option<Alias>,
-    pub stream_offset: Option<usize>,
     pub stream_len: Option<usize>,
 }
