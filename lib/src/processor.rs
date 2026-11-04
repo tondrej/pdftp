@@ -202,15 +202,8 @@ impl Processor {
     }
 
     pub fn eval_conditionals(&self) -> bool {
-        self.conditionals.iter().all(|c| {
-            let matches = match (self.variables.get(&c.name), c.value.as_ref()) {
-                (Some(variable), Some(value)) => variable == value,
-                (Some(_), None) => true,
-                (None, _) => false,
-            };
-            // `on` is false in the else branch, which is taken when the condition doesn't match
-            matches == c.on
-        })
+        // `on` is false in the else branch, which is taken when the condition doesn't match
+        self.conditionals.iter().all(|c| c.matches == c.on)
     }
 
     pub fn process_char(&mut self, c: char) -> Result<(), Error> {
@@ -242,7 +235,6 @@ impl Processor {
                 }
             })
             .or_insert(value.unwrap_or("").to_string());
-        self.conditionals_result = self.eval_conditionals();
         Ok(())
     }
 
@@ -296,11 +288,12 @@ impl Processor {
     }
 
     fn process_if_directive(&mut self, name: &str, value: Option<&str>) -> Result<(), Error> {
-        self.conditionals.push(Conditional {
-            name: name.to_string(),
-            value: value.map(|v| v.to_string()),
-            on: true,
-        });
+        let matches = match (self.variables.get(name), value) {
+            (Some(variable), Some(value)) => variable == value,
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        self.conditionals.push(Conditional { matches, on: true });
         self.conditionals_result = self.eval_conditionals();
         Ok(())
     }
@@ -516,7 +509,6 @@ impl Processor {
 
     fn process_undef_directive(&mut self, name: &str) -> Result<(), Error> {
         self.variables.remove(name);
-        self.conditionals_result = self.eval_conditionals();
         Ok(())
     }
 

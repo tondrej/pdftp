@@ -1,6 +1,5 @@
 #[derive(Clone, Debug)]
 pub struct Conditional {
-    pub name: String,
-    pub value: Option<String>,
+    pub matches: bool,
     pub on: bool,
 }

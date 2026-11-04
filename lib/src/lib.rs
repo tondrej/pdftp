@@ -362,6 +362,16 @@ mod tests {
     }
 
     #[test]
+    fn condition_decided_at_if() {
+        let template = "{{if v}}{{else}}{{def v 1}}X{{endif}}";
+        assert_eq!(run("def_in_else", template, &[]), "X");
+        let template = "{{if x}}A{{undef x}}{{else}}B{{endif}}";
+        assert_eq!(run("undef_in_if", template, &[("x", "1")]), "A");
+        let template = "{{if x 1}}A{{def x 2}}B{{else}}C{{endif}}";
+        assert_eq!(run("redef_in_if", template, &[("x", "1")]), "AB");
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",
