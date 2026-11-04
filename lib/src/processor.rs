@@ -9,7 +9,7 @@ use crate::obj::Obj;
 use crate::obj_handle::ObjHandle;
 use crate::sections::{Sections, XrefError};
 use crate::source_file::SourceFile;
-use crate::state::StateEnum;
+use crate::state::State;
 use crate::version::Version;
 use crate::{Eol, GenNum, ObjNum};
 use std::collections::HashMap;
@@ -63,7 +63,7 @@ pub struct Processor {
     pub(crate) offset: usize,
     /// The file being processed and the position in it.
     pub(crate) source_file: SourceFile,
-    pub(crate) state: StateEnum,
+    pub(crate) state: State,
     /// The text of the tag being read, between `{{` and `}}`.
     pub(crate) state_data: Vec<u8>,
     /// The output offset where the tag being read started.
@@ -145,7 +145,7 @@ impl Processor {
             aliases: HashMap::new(),
             initial_variables: variables.clone(),
             variables,
-            state: StateEnum::new(),
+            state: State::Normal,
             state_offset: 0,
             state_position: (1, 1),
             state_data: Vec::with_capacity(255),
@@ -318,9 +318,9 @@ impl Processor {
         Ok(())
     }
 
-    fn save_context(&mut self) -> Result<(SourceFile, StateEnum, Vec<u8>), Error> {
+    fn save_context(&mut self) -> Result<(SourceFile, State, Vec<u8>), Error> {
         let save_source_file = self.source_file.clone();
-        let save_state = self.state.clone();
+        let save_state = self.state;
         let save_state_data = self.state_data.clone();
 
         Ok((save_source_file, save_state, save_state_data))
@@ -333,7 +333,7 @@ impl Processor {
         }
         self.includes.push(source_file.path.clone());
         self.source_file = source_file;
-        self.state = StateEnum::new();
+        self.state = State::Normal;
         self.state_data.clear();
         self.readers
             .push(ByteReader::new(File::open(&self.source_file.path)?));
@@ -343,7 +343,7 @@ impl Processor {
     fn restore_context(
         &mut self,
         save_source_file: SourceFile,
-        save_state: StateEnum,
+        save_state: State,
         save_state_data: Vec<u8>,
     ) {
         self.state_data = save_state_data;
@@ -576,8 +576,8 @@ impl Processor {
     /// Processes the file being processed to its end.
     pub fn process(&mut self) -> Result<(), Error> {
         loop {
-            self.state = self.state.clone().advance(self)?;
-            if let StateEnum::Finished(_) = self.state {
+            self.state = self.state.advance(self)?;
+            if self.state == State::Finished {
                 break;
             }
         }
@@ -624,7 +624,7 @@ impl Processor {
         self.readers = vec![ByteReader::new(File::open(&self.source_file.path)?)];
         self.includes = vec![self.source_file.path.clone()];
         self.pass = mode;
-        self.state = StateEnum::new();
+        self.state = State::Normal;
         self.state_data.clear();
         self.source_file.line = 1;
         self.source_file.column = 1;

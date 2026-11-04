@@ -3,7 +3,7 @@
 use crate::obj_handle::ObjHandle;
 use crate::processor::Processor;
 use crate::source_file::SourceFile;
-use crate::state::StateEnum;
+use crate::state::State;
 use crate::{GenNum, ObjNum};
 use thiserror::Error;
 
@@ -32,7 +32,7 @@ pub enum Error {
     #[error("{source_file}: Invalid state: {state:?}")]
     InvalidState {
         source_file: SourceFile,
-        state: StateEnum,
+        state: State,
     },
     /// A tag that can't be parsed or isn't allowed where it is, e.g. an unknown tag, a wrong
     /// number of arguments, `{{else}}` without `{{if}}`, `{{startxref}}` before its `{{xref}}`
@@ -98,7 +98,7 @@ pub enum Error {
 /// position.
 fn location(processor: &Processor) -> SourceFile {
     let mut source_file = processor.source_file.clone();
-    if let StateEnum::Directive(_) = processor.state {
+    if processor.state == State::Directive {
         (source_file.line, source_file.column) = processor.state_position;
     }
     source_file
@@ -175,7 +175,7 @@ impl Error {
     pub fn invalid_state(processor: &Processor) -> Error {
         Error::InvalidState {
             source_file: location(processor),
-            state: processor.state.clone(),
+            state: processor.state,
         }
     }
 
