@@ -155,6 +155,26 @@ mod tests {
         fs::write(&output, "keep").unwrap();
         assert!(Processor::new(dir.join("missing.in"), &output, None).is_err());
         assert_eq!(fs::read_to_string(&output).unwrap(), "keep");
+
+        let output = dir.join("failed_run.pdf");
+        let temp = dir.join("failed_run.pdf.tmp");
+        let input = dir.join("failed_run.in");
+        for template in ["x{{var nope}}", "x{{object o}}{{streamlen}}"] {
+            fs::write(&output, "keep").unwrap();
+            fs::write(&input, template).unwrap();
+            let mut processor = Processor::new(&input, &output, None).unwrap();
+            assert!(processor.execute().is_err(), "{template}");
+            drop(processor);
+            assert_eq!(fs::read_to_string(&output).unwrap(), "keep", "{template}");
+            assert!(!temp.exists(), "{template}");
+        }
+
+        fs::write(&input, "new").unwrap();
+        let mut processor = Processor::new(&input, &output, None).unwrap();
+        processor.execute().unwrap();
+        drop(processor);
+        assert_eq!(fs::read_to_string(&output).unwrap(), "new");
+        assert!(!temp.exists());
     }
 
     #[test]

@@ -9,6 +9,7 @@ use crate::version::Version;
 use crate::{Eol, GenNum, ObjNum};
 use char_reader::CharReader;
 use std::collections::{BTreeSet, HashMap};
+use std::fs;
 use std::fs::File;
 use std::io;
 use std::io::{BufRead, BufReader, BufWriter, Write};
@@ -35,8 +36,9 @@ pub struct Processor {
     objects: HashMap<(ObjNum, GenNum), Obj>,
     readers: Vec<CharReader<BufReader<File>>>,
     stream_lens: HashMap<usize, usize>,
+    output_path: PathBuf,
     variables: HashMap<String, String>,
-    writer: BufWriter<File>,
+    writer: Option<BufWriter<File>>,
     xref_offset: usize,
     xrefs: usize,
     pub(crate) offset: usize,
@@ -57,18 +59,24 @@ impl Write for Processor {
                 self.offset += buf.len();
                 Ok(buf.len())
             }
-            Pass::Second => {
-                let result = self.writer.write(buf)?;
-                self.offset += result;
-                Ok(result)
-            }
+            Pass::Second => match self.writer.as_mut() {
+                Some(writer) => {
+                    let result = writer.write(buf)?;
+                    self.offset += result;
+                    Ok(result)
+                }
+                None => Err(io::Error::other("Output file not open")),
+            },
         }
     }
 
     fn flush(&mut self) -> io::Result<()> {
         match self.pass {
             Pass::First => Ok(()),
-            Pass::Second => self.writer.flush(),
+            Pass::Second => match self.writer.as_mut() {
+                Some(writer) => writer.flush(),
+                None => Ok(()),
+            },
         }
     }
 }
@@ -89,7 +97,6 @@ impl Processor {
             )
             .into());
         }
-        let writer = BufWriter::new(File::create(output_path)?);
         let variables: HashMap<String, String> = match variables {
             Some(variables) => variables.into_iter().collect(),
             None => HashMap::new(),
@@ -97,7 +104,8 @@ impl Processor {
         Ok(Self {
             readers: vec![],
             stream_lens: HashMap::new(),
-            writer,
+            output_path: output_path.as_ref().to_path_buf(),
+            writer: None,
             pass: Pass::First,
             prev_xref_offset: None,
             conditionals: vec![],
@@ -624,16 +632,34 @@ impl Processor {
     }
 
     pub fn execute(&mut self) -> Result<(), Error> {
+        let mut temp_path = self.output_path.clone().into_os_string();
+        temp_path.push(".tmp");
+        let temp_path = PathBuf::from(temp_path);
+        let result = self.write_output(&temp_path);
+        if self.writer.take().is_some() {
+            let _ = fs::remove_file(&temp_path);
+        }
+        result
+    }
+
+    fn write_output(&mut self, temp_path: &Path) -> Result<(), Error> {
         self.reset(Pass::First)?;
         self.process()?;
         if !self.conditionals.is_empty() {
             return Err(Error::eof(self));
         }
 
+        self.writer = Some(BufWriter::new(File::create(temp_path)?));
         self.reset(Pass::Second)?;
         self.process()?;
+        self.flush()?;
 
-        Ok(self.flush()?)
+        self.writer = None;
+        if let Err(error) = fs::rename(temp_path, &self.output_path) {
+            let _ = fs::remove_file(temp_path);
+            return Err(error.into());
+        }
+        Ok(())
     }
 
     fn reset(&mut self, mode: Pass) -> Result<(), Error> {
