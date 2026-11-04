@@ -377,6 +377,11 @@ mod tests {
                 "a{{if x}}b",
                 "1:11: Unexpected end of file",
             ),
+            (
+                "pos_no_catalog",
+                "{{object a}}\n{{xref}}\n{{trailer}}",
+                "3:1: Catalog not found",
+            ),
         ] {
             let error = error(name, template);
             assert!(error.ends_with(&format!("{name}.in:{expected}")), "{error}");

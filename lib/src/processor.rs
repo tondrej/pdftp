@@ -557,7 +557,7 @@ impl Processor {
                 )?;
                 Ok(())
             }
-            None => Err(Error::CatalogNotFound),
+            None => Err(Error::catalog_not_found(self)),
         }
     }
 

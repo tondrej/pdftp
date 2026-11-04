@@ -46,8 +46,8 @@ pub enum Error {
         source_file: SourceFile,
         name: String,
     },
-    #[error("Catalog not found")]
-    CatalogNotFound,
+    #[error("{source_file}: Catalog not found")]
+    CatalogNotFound { source_file: SourceFile },
     #[error(
         "{source_file}: Object {obj_num} has generations {gen_num1} and {gen_num2} in one xref section"
     )]
@@ -81,6 +81,12 @@ impl Error {
         Error::AliasNotFound {
             source_file: location(processor),
             alias: alias.to_string(),
+        }
+    }
+
+    pub fn catalog_not_found(processor: &Processor) -> Error {
+        Error::CatalogNotFound {
+            source_file: location(processor),
         }
     }
 
