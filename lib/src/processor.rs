@@ -8,7 +8,7 @@ use crate::state::StateEnum;
 use crate::version::Version;
 use crate::{Eol, GenNum, ObjNum};
 use char_reader::CharReader;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::io;
 use std::io::{BufRead, BufReader, BufWriter, Write};
@@ -22,6 +22,7 @@ enum Pass {
 
 pub struct Processor {
     aliases: HashMap<String, (ObjNum, GenNum)>,
+    changed: BTreeSet<(ObjNum, GenNum)>,
     conditionals: Vec<Conditional>,
     conditionals_result: bool,
     declarations: usize,
@@ -29,6 +30,7 @@ pub struct Processor {
     initial_variables: HashMap<String, String>,
     last_eol: Option<Eol>,
     pass: Pass,
+    prev_xref_offset: Option<usize>,
     object: Option<(ObjNum, GenNum)>,
     objects: HashMap<(ObjNum, GenNum), Obj>,
     readers: Vec<CharReader<BufReader<File>>>,
@@ -36,6 +38,7 @@ pub struct Processor {
     variables: HashMap<String, String>,
     writer: BufWriter<File>,
     xref_offset: usize,
+    xrefs: usize,
     pub(crate) offset: usize,
     pub(crate) source_file: SourceFile,
     pub(crate) state: StateEnum,
@@ -96,6 +99,7 @@ impl Processor {
             stream_lens: HashMap::new(),
             writer,
             pass: Pass::First,
+            prev_xref_offset: None,
             conditionals: vec![],
             conditionals_result: true,
             declarations: 0,
@@ -103,6 +107,7 @@ impl Processor {
             objects: HashMap::new(),
             object: None,
             aliases: HashMap::new(),
+            changed: BTreeSet::new(),
             initial_variables: variables.clone(),
             variables,
             state: StateEnum::new(),
@@ -112,6 +117,7 @@ impl Processor {
             source_file,
             offset: 0,
             xref_offset: 0,
+            xrefs: 0,
             last_eol: None,
         })
     }
@@ -166,24 +172,26 @@ impl Processor {
     }
 
     pub fn write_xref_table(&mut self) -> Result<(), Error> {
-        if self.objects.is_empty() {
-            return Ok(());
-        }
-
         self.write_all(b"xref")?;
-        let mut objects = self.objects.values().cloned().collect::<Vec<Obj>>();
-        objects.sort_by_key(|obj| obj.obj_num);
-        objects.insert(
-            0,
-            Obj {
-                obj_num: 0,
-                gen_num: 65535,
-                offset: Some(0),
-                alias: None,
-                stream_offset: None,
-                stream_len: None,
-            },
-        );
+        let mut objects = self
+            .changed
+            .iter()
+            .filter_map(|key| self.objects.get(key))
+            .cloned()
+            .collect::<Vec<Obj>>();
+        if self.xrefs == 0 {
+            objects.insert(
+                0,
+                Obj {
+                    obj_num: 0,
+                    gen_num: 65535,
+                    offset: Some(0),
+                    alias: None,
+                    stream_offset: None,
+                    stream_len: None,
+                },
+            );
+        }
         let sub_sections = objects.chunk_by(|a, b| b.obj_num == a.obj_num + 1);
         for sub_section in sub_sections {
             let mut first = true;
@@ -202,6 +210,8 @@ impl Processor {
                 self.write_all(format!("\n{:010} {:05} {} ", offset, gen_num, kind).as_bytes())?;
             }
         }
+        self.changed.clear();
+        self.xrefs += 1;
         Ok(())
     }
 
@@ -390,6 +400,9 @@ impl Processor {
                 .or_insert((max_obj_num + 1, 0)),
             ObjHandle::Id(obj_num, gen_num) => (*obj_num, *gen_num),
         };
+        if !self.objects.contains_key(&(obj_num, gen_num)) {
+            self.changed.insert((obj_num, gen_num));
+        }
         let obj = self
             .objects
             .entry((obj_num, gen_num))
@@ -421,6 +434,7 @@ impl Processor {
             obj.offset = Some(offset);
         });
         self.write_all(format!("{0} {1} obj", obj_num, gen_num).as_bytes())?;
+        self.changed.insert((obj_num, gen_num));
         self.object = Some((obj_num, gen_num));
         self.declarations += 1;
         Ok(())
@@ -489,12 +503,17 @@ impl Processor {
     fn process_trailer_directive(&mut self) -> Result<(), Error> {
         match self.aliases.get("catalog") {
             Some((obj_num, gen_num)) => {
+                let prev = match self.prev_xref_offset {
+                    Some(offset) => format!(" /Prev {}", offset),
+                    None => String::new(),
+                };
                 self.write_all(
                     format!(
-                        r"trailer <</Root {0} {1} R /Size {2}>>",
+                        r"trailer <</Root {0} {1} R /Size {2}{3}>>",
                         obj_num,
                         gen_num,
-                        self.get_max_obj_num() + 1
+                        self.get_max_obj_num() + 1,
+                        prev
                     )
                     .as_bytes(),
                 )?;
@@ -524,7 +543,15 @@ impl Processor {
         }
     }
 
+    fn process_prevxref_directive(&mut self) -> Result<(), Error> {
+        match self.prev_xref_offset {
+            Some(offset) => Ok(self.write_all(format!("{}", offset).as_bytes())?),
+            None => Err(Error::invalid_directive(self)),
+        }
+    }
+
     fn process_xref_directive(&mut self) -> Result<(), Error> {
+        self.prev_xref_offset = (self.xrefs > 0).then_some(self.xref_offset);
         self.xref_offset = self.offset;
         self.write_xref_table()
     }
@@ -565,6 +592,7 @@ impl Processor {
                     Directive::Include { path } => self.process_include_directive(path)?,
                     Directive::IncludeRaw { path } => self.process_includeraw_directive(path)?,
                     Directive::Object { handle } => self.process_object_directive(handle)?,
+                    Directive::PrevXRef => self.process_prevxref_directive()?,
                     Directive::Reference { handle } => self.process_ref_directive(handle)?,
                     Directive::StartXRef => self.process_startxref_directive()?,
                     Directive::StartXRefObj { handle } => {
@@ -622,6 +650,10 @@ impl Processor {
         self.variables = self.initial_variables.clone();
         self.conditionals.clear();
         self.conditionals_result = true;
+        self.objects.clear();
+        self.changed.clear();
+        self.xrefs = 0;
+        self.prev_xref_offset = None;
         self.object = None;
         self.declarations = 0;
         self.last_eol = None;

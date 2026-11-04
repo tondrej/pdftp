@@ -15,6 +15,7 @@ pub enum Directive {
     Include { path: PathBuf },
     IncludeRaw { path: PathBuf },
     Object { handle: ObjHandle },
+    PrevXRef,
     Reference { handle: ObjHandle },
     StartXRef,
     StartXRefObj { handle: ObjHandle },
@@ -36,6 +37,7 @@ pub const IF: &str = "if";
 pub const INCLUDE: &str = "include";
 pub const INCLUDERAW: &str = "includeraw";
 pub const OBJECT: &str = "object";
+pub const PREVXREF: &str = "prevxref";
 pub const REF: &str = "ref";
 pub const STARTXREF: &str = "startxref";
 pub const STARTXREFOBJ: &str = "startxrefobj";
@@ -102,6 +104,7 @@ impl FromStr for Directive {
                 HEADER => Ok(Directive::Header {
                     version: Version::default(),
                 }),
+                PREVXREF => Ok(Directive::PrevXRef),
                 STARTXREF => Ok(Directive::StartXRef),
                 STREAM => Ok(Directive::Stream),
                 STREAMLEN => Ok(Directive::StreamLen),

@@ -395,6 +395,42 @@ mod tests {
     }
 
     #[test]
+    fn xref_sections() {
+        let template = "{{object a}}A\n{{xref}}\n{{trailersize}}\n\
+            {{object b}}B\n{{ref c}}\n{{xref}}\n{{trailersize}} {{prevxref}}\n\
+            {{object a}}C\n{{xref}}\n{{trailersize}} {{prevxref}}";
+        assert_eq!(
+            run("xref_sections", template, &[]),
+            "1 0 objA\nxref\n0 2\n\
+            0000000000 65535 f \n\
+            0000000000 00000 n \n2\n\
+            2 0 objB\n3 0 R\nxref\n2 2\n\
+            0000000060 00000 n \n\
+            0000000000 65535 f \n4 9\n\
+            1 0 objC\nxref\n1 1\n\
+            0000000128 00000 n \n4 75"
+        );
+
+        let template = "{{object catalog}}A\n{{xref}}\n{{trailer}}\n\
+            {{object catalog}}B\n{{xref}}\n{{trailer}}";
+        assert_eq!(
+            run("xref_sections_trailer", template, &[]),
+            "1 0 objA\nxref\n0 2\n\
+            0000000000 65535 f \n\
+            0000000000 00000 n \n\
+            trailer <</Root 1 0 R /Size 2>>\n\
+            1 0 objB\nxref\n1 1\n\
+            0000000090 00000 n \n\
+            trailer <</Root 1 0 R /Size 2 /Prev 9>>"
+        );
+
+        assert!(matches!(
+            try_run("prevxref_first", "{{object a}}\n{{xref}}\n{{prevxref}}", &[]),
+            Err(Error::InvalidDirective { directive, .. }) if directive == "prevxref"
+        ));
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",

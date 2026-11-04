@@ -17,6 +17,7 @@ tool replaces `{{name}}`-style tags in the input with calculated results.
 | `{{includeraw path/to/file}}`                | inserts file's contents into output as raw data (without processing it).                                                            |
 | `{{object alias}}`                           | expands to `x y obj` declaration of the object, associating it with the given alias.                                                |
 | `{{object x y}}`                             | expands to `x y obj` declaration, noting the offset.                                                                                |
+| `{{prevxref}}`                               | expands to the offset of the previous xref table, for `/Prev` in non-standard trailers.                                             |
 | `{{ref alias}}`                              | expands to `x y R` reference to the object with the given alias.                                                                    |
 | `{{ref x y}}`                                | expands to `x y R` reference.                                                                                                       |
 | `{{startxref}}`                              | expands to a startxref directive followed by a correct offset.                                                                      |
@@ -24,11 +25,11 @@ tool replaces `{{name}}`-style tags in the input with calculated results.
 | `{{startxrefobj x y}}`                       | expands to a `startxref` directive followed by correct offset pointing to the start of `x y obj`.                                   |
 | `{{stream}}`                                 | expands to `stream`, starting the stream data of the current object (after the line break that follows).                            |
 | `{{streamlen}}`                              | expands to the length of the enclosing `stream`.                                                                                    |
-| `{{trailer}}`                                | expands to a standard trailer with reference to catalog as the `/Root`. (`catalog` dictionary must be defined.)                     |
+| `{{trailer}}`                                | expands to a standard trailer with `catalog` as the `/Root` and, from the second `{{xref}}` on, `/Prev`.                            |
 | `{{trailersize}}`                            | expands to the size of the trailer, to be used in non-standard trailers.                                                            |
 | `{{undef name}}`                             | undefines (removes) a named variable.                                                                                               |
 | `{{var name}}`                               | expands to value of the named variable.                                                                                             |
-| `{{xref}}`                                   | expands to a generated xref table, noting the offset.                                                                               |
+| `{{xref}}`                                   | expands to an xref table of the objects declared or first referenced since the previous `{{xref}}`, noting the offset.              |
 
 ## Tag arguments
 
@@ -71,6 +72,16 @@ An alias gets its object number when it is first used (by `{{object alias}}`, `{
 An object may be declared more than once, e.g. for incremental updates, as long as it is always declared the same
 way: either by its alias or by its number. Declaring an aliased object by its number with `{{object x y}}` fails with
 an "Invalid directive" error. Referencing it by its number with `{{ref x y}}` is allowed.
+
+## Incremental updates
+
+A template can contain several xref sections, e.g. for incremental updates. Each `{{xref}}` lists only the objects
+declared or first referenced since the previous `{{xref}}`; the first one also lists object 0. `{{trailersize}}` and
+the `/Size` of `{{trailer}}` count all objects so far.
+
+Every trailer after the first must point to the previous xref table with `/Prev`. `{{trailer}}` adds it; a
+hand-written trailer can use `/Prev {{prevxref}}`. Using `{{prevxref}}` before the second `{{xref}}` fails with an
+"Invalid directive" error.
 
 See examples in the [data][3] directory.
 
