@@ -602,6 +602,9 @@ impl Processor {
     pub fn execute(&mut self) -> Result<(), Error> {
         self.reset(Pass::First)?;
         self.process()?;
+        if !self.conditionals.is_empty() {
+            return Err(Error::eof(self));
+        }
 
         self.reset(Pass::Second)?;
         self.process()?;

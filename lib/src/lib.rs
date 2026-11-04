@@ -282,6 +282,20 @@ mod tests {
     }
 
     #[test]
+    fn unclosed_if() {
+        for (name, template) in [
+            ("unclosed_if", "a{{if x}}b"),
+            ("unclosed_if_else", "a{{if x}}b{{else}}c"),
+            ("unclosed_nested_if", "{{if x}}{{if y}}{{endif}}"),
+        ] {
+            assert!(
+                matches!(try_run(name, template, &[]), Err(Error::EOF { .. })),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn it_works() {
         let mut processor = Processor::new(
             "../data/example01/example01.in",
