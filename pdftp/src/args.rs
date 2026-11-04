@@ -1,6 +1,4 @@
-use anyhow::Result;
 use clap::Parser;
-use std::error::Error;
 
 /// Expands a PDF template into a PDF file
 #[derive(Parser, Debug)]
@@ -12,22 +10,16 @@ pub struct Args {
     #[arg(short, long)]
     pub output_filename: String,
     /// A variable for {{var}} and {{if}}; can be given more than once
-    #[arg(short, long, value_name = "KEY=VALUE", value_parser = parse_key_val::<String, String>)]
+    #[arg(short, long, value_name = "KEY=VALUE", value_parser = parse_key_val)]
     pub variable: Option<Vec<(String, String)>>,
 }
 
 /// Parses a `KEY=VALUE` pair, splitting at the first `=`.
-fn parse_key_val<T, U>(s: &str) -> Result<(T, U), Box<dyn Error + Send + Sync + 'static>>
-where
-    T: std::str::FromStr,
-    T::Err: Error + Send + Sync + 'static,
-    U: std::str::FromStr,
-    U::Err: Error + Send + Sync + 'static,
-{
-    let pos = s
-        .find('=')
+fn parse_key_val(s: &str) -> Result<(String, String), String> {
+    let (key, value) = s
+        .split_once('=')
         .ok_or_else(|| format!("invalid KEY=VALUE: no `=` found in `{s}`"))?;
-    Ok((s[..pos].parse()?, s[pos + 1..].parse()?))
+    Ok((key.to_string(), value.to_string()))
 }
 
 #[cfg(test)]
@@ -44,12 +36,10 @@ mod tests {
             ("a=b=c", "a", "b=c"),
             ("title=Hello World", "title", "Hello World"),
         ] {
-            let (k, v) = parse_key_val::<String, String>(s).unwrap();
+            let (k, v) = parse_key_val(s).unwrap();
             assert_eq!((k.as_str(), v.as_str()), (key, value), "{s}");
         }
-        let error = parse_key_val::<String, String>("ab")
-            .unwrap_err()
-            .to_string();
+        let error = parse_key_val("ab").unwrap_err();
         assert_eq!(error, "invalid KEY=VALUE: no `=` found in `ab`");
     }
 

@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::fs::File;
 use std::io;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 /// A pass over the template.
@@ -167,11 +167,7 @@ impl Processor {
 
     /// Whether the next byte is one of `bytes`, without consuming it.
     pub fn peek_byte_is(&mut self, bytes: &[u8]) -> Result<bool, Error> {
-        if let Some(b) = self.peek_byte()? {
-            Ok(bytes.contains(&b))
-        } else {
-            Ok(false)
-        }
+        Ok(self.peek_byte()?.is_some_and(|b| bytes.contains(&b)))
     }
 
     /// Consumes the next byte, advancing the column. A UTF-8 character counts as one column;
@@ -194,17 +190,23 @@ impl Processor {
         Ok(result)
     }
 
+    /// The line break starting with `b`, which was just consumed, if it is one. Consumes the
+    /// `\n` of a `\r\n`.
+    pub fn line_break(&mut self, b: u8) -> Result<Option<Eol>, Error> {
+        Ok(match b {
+            b'\n' => Some(Eol::Lf),
+            b'\r' if self.next_byte_is(b"\n")? => Some(Eol::CrLf),
+            b'\r' => Some(Eol::Cr),
+            _ => None,
+        })
+    }
+
     /// Writes a line break from the template, unless it is in a skipped branch, and advances
     /// to the next line.
     pub fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
         self.source_file.next_line();
         let offset = self.offset;
-        let bytes: &[u8] = match eol {
-            Eol::Cr => b"\r",
-            Eol::Lf => b"\n",
-            Eol::CrLf => b"\r\n",
-        };
-        for &b in bytes {
+        for &b in eol.as_bytes() {
             self.process_byte(b)?;
         }
         if self.offset != offset {
@@ -217,20 +219,14 @@ impl Processor {
         self.write_all(b"xref")?;
         let sub_sections = objects.chunk_by(|a, b| b.obj_num == a.obj_num + 1);
         for sub_section in sub_sections {
-            let mut first = true;
-            for sub_item in sub_section {
-                if first {
-                    first = false;
-                    self.write_all(
-                        format!("\n{} {}", sub_item.obj_num, sub_section.len()).as_bytes(),
-                    )?;
-                }
-                let (offset, gen_num, kind) = match sub_item.offset {
-                    Some(offset) if sub_item.obj_num == 0 => (offset, sub_item.gen_num, 'f'),
-                    Some(offset) => (offset, sub_item.gen_num, 'n'),
+            write!(self, "\n{} {}", sub_section[0].obj_num, sub_section.len())?;
+            for obj in sub_section {
+                let (offset, gen_num, kind) = match obj.offset {
+                    Some(offset) if obj.obj_num == 0 => (offset, obj.gen_num, 'f'),
+                    Some(offset) => (offset, obj.gen_num, 'n'),
                     None => (0, 65535, 'f'),
                 };
-                self.write_all(format!("\n{:010} {:05} {} ", offset, gen_num, kind).as_bytes())?;
+                write!(self, "\n{:010} {:05} {} ", offset, gen_num, kind)?;
             }
         }
         Ok(())
@@ -256,14 +252,14 @@ impl Processor {
     }
 
     fn process_def_directive(&mut self, name: &str, value: Option<&str>) -> Result<(), Error> {
-        self.variables
-            .entry(name.to_string())
-            .and_modify(|v| {
-                if let Some(value) = value {
-                    *v = value.to_string();
-                }
-            })
-            .or_insert(value.unwrap_or("").to_string());
+        match value {
+            Some(value) => {
+                self.variables.insert(name.to_string(), value.to_string());
+            }
+            None => {
+                self.variables.entry(name.to_string()).or_default();
+            }
+        }
         Ok(())
     }
 
@@ -278,10 +274,9 @@ impl Processor {
     }
 
     fn process_endif_directive(&mut self) -> Result<(), Error> {
-        let _ = self
-            .conditionals
-            .pop()
-            .ok_or(Error::invalid_directive(self))?;
+        if self.conditionals.pop().is_none() {
+            return Err(Error::invalid_directive(self));
+        }
         self.conditionals_result = self.eval_conditionals();
         Ok(())
     }
@@ -289,19 +284,14 @@ impl Processor {
     fn process_endstream_directive(&mut self) -> Result<(), Error> {
         match self.object {
             Some(key) => {
-                let eol_size = match self.last_eol {
-                    Some(Eol::Cr) => 1usize,
-                    Some(Eol::Lf) => 1usize,
-                    Some(Eol::CrLf) => 2usize,
-                    None => 0usize,
-                };
+                let eol_size = self.last_eol.map_or(0, |eol| eol.as_bytes().len());
                 if let Some(stream_offset) = self.stream_offset.take() {
                     let stream_len = (self.offset - stream_offset).saturating_sub(eol_size);
                     if let Some(obj) = self.sections.current_mut().get_mut(&key) {
                         obj.stream_len = Some(stream_len);
                     }
                     // the unwritten lengths will be written in the next pass
-                    self.offset += format!("{}", stream_len).len() * self.unwritten_streamlens;
+                    self.offset += stream_len.to_string().len() * self.unwritten_streamlens;
                     self.unwritten_streamlens = 0;
                 }
                 self.write_all(ENDSTREAM.as_bytes())?;
@@ -312,7 +302,7 @@ impl Processor {
     }
 
     fn process_header_directive(&mut self, version: &Version) -> Result<(), Error> {
-        self.write_all(format!("%PDF-{}.{}\n", version.major, version.minor).as_bytes())?;
+        writeln!(self, "%PDF-{}.{}", version.major, version.minor)?;
         self.write_all(b"%\xa0\xf2\xa4\xf4")?;
         Ok(())
     }
@@ -373,24 +363,11 @@ impl Processor {
 
     fn process_includeraw_directive<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
         let path = self.source_file.resolve_path(path)?;
-        let file = File::open(path)?;
+        let mut file = File::open(path)?;
         match self.pass {
-            Pass::First => {
-                self.offset += file.metadata()?.len() as usize;
-            }
+            Pass::First => self.offset += file.metadata()?.len() as usize,
             Pass::Second => {
-                let mut reader = BufReader::new(file);
-                loop {
-                    let len = {
-                        let buffer = reader.fill_buf()?;
-                        self.write_all(buffer)?;
-                        buffer.len()
-                    };
-                    if len == 0 {
-                        break;
-                    }
-                    reader.consume(len);
-                }
+                io::copy(&mut file, self)?;
             }
         }
         self.last_eol = None;
@@ -436,7 +413,7 @@ impl Processor {
             .entry(key)
             .or_insert_with(|| new_obj(key, handle))
             .offset = Some(offset);
-        self.write_all(format!("{0} {1} obj", key.0, key.1).as_bytes())?;
+        write!(self, "{} {} obj", key.0, key.1)?;
         self.object = Some(key);
         self.stream_offset = None;
         self.unwritten_streamlens = 0;
@@ -446,13 +423,13 @@ impl Processor {
     /// `{{ref}}`: writes an `x y R` reference.
     pub fn process_ref_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
         let (obj_num, gen_num) = self.ensure_object(handle);
-        Ok(self.write_all(format!("{0} {1} R", obj_num, gen_num).as_bytes())?)
+        Ok(write!(self, "{} {} R", obj_num, gen_num)?)
     }
 
     fn process_startxref_directive(&mut self) -> Result<(), Error> {
         match self.sections.xref_offset() {
             Some(xref_offset) if self.sections.current().is_empty() => {
-                Ok(self.write_all(format!("startxref\n{}", xref_offset).as_bytes())?)
+                Ok(write!(self, "startxref\n{}", xref_offset)?)
             }
             _ => Err(Error::invalid_directive(self)),
         }
@@ -461,7 +438,7 @@ impl Processor {
     fn process_startxrefobj_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
         let key = self.ensure_object(handle);
         match self.sections.declared_offset(key) {
-            Some(offset) => Ok(self.write_all(format!("startxref\n{}\n", offset).as_bytes())?),
+            Some(offset) => Ok(write!(self, "startxref\n{}\n", offset)?),
             None => Err(Error::handle_not_found(self, handle)),
         }
     }
@@ -470,19 +447,11 @@ impl Processor {
         match self.object {
             Some(_) => {
                 self.write_all(STREAM.as_bytes())?;
-                if self.peek_byte_is(b"\r\n")? {
-                    match self.next_byte()? {
-                        Some(b'\r') if self.next_byte_is(b"\n")? => {
-                            self.next_line(Eol::CrLf)?;
-                        }
-                        Some(b'\r') => {
-                            self.next_line(Eol::Cr)?;
-                        }
-                        Some(b'\n') => {
-                            self.next_line(Eol::Lf)?;
-                        }
-                        _ => {}
-                    }
+                if self.peek_byte_is(b"\r\n")?
+                    && let Some(b) = self.next_byte()?
+                    && let Some(eol) = self.line_break(b)?
+                {
+                    self.next_line(eol)?;
                     self.last_eol = None;
                 }
                 self.stream_offset = Some(self.offset);
@@ -498,10 +467,7 @@ impl Processor {
         };
         let stream_len = self.sections.stream_len(key);
         match (stream_len, self.pass) {
-            (Some(stream_len), _) => {
-                self.write_all(format!("{}", stream_len).as_bytes())?;
-                Ok(())
-            }
+            (Some(stream_len), _) => Ok(write!(self, "{}", stream_len)?),
             (None, Pass::First) => {
                 self.unwritten_streamlens += 1;
                 Ok(())
@@ -511,31 +477,24 @@ impl Processor {
     }
 
     fn process_trailer_directive(&mut self) -> Result<(), Error> {
-        match self.aliases.get("catalog") {
-            Some((obj_num, gen_num)) => {
-                let prev = match self.sections.prev_xref_offset() {
-                    Some(offset) => format!(" /Prev {}", offset),
-                    None => String::new(),
-                };
-                self.write_all(
-                    format!(
-                        r"trailer <</Root {0} {1} R /Size {2}{3}>>",
-                        obj_num,
-                        gen_num,
-                        self.sections.max_obj_num() + 1,
-                        prev
-                    )
-                    .as_bytes(),
-                )?;
-                Ok(())
-            }
-            None => Err(Error::catalog_not_found(self)),
+        let Some(&(obj_num, gen_num)) = self.aliases.get("catalog") else {
+            return Err(Error::catalog_not_found(self));
+        };
+        let size = self.sections.max_obj_num() + 1;
+        write!(
+            self,
+            "trailer <</Root {} {} R /Size {}",
+            obj_num, gen_num, size
+        )?;
+        if let Some(offset) = self.sections.prev_xref_offset() {
+            write!(self, " /Prev {}", offset)?;
         }
+        Ok(self.write_all(b">>")?)
     }
 
     fn process_trailersize_directive(&mut self) -> Result<(), Error> {
-        self.write_all(format!("{}", self.sections.max_obj_num() + 1).as_bytes())?;
-        Ok(())
+        let size = self.sections.max_obj_num() + 1;
+        Ok(write!(self, "{}", size)?)
     }
 
     fn process_undef_directive(&mut self, name: &str) -> Result<(), Error> {
@@ -555,7 +514,7 @@ impl Processor {
 
     fn process_prevxref_directive(&mut self) -> Result<(), Error> {
         match self.sections.prev_xref_offset() {
-            Some(offset) => Ok(self.write_all(format!("{}", offset).as_bytes())?),
+            Some(offset) => Ok(write!(self, "{}", offset)?),
             None => Err(Error::invalid_directive(self)),
         }
     }
@@ -593,7 +552,7 @@ impl Processor {
                 StateEnum::Directive(state) => {
                     match directive {
                         Directive::If { name, value } => {
-                            self.process_if_directive(name, value.as_ref().map(|v| v.as_str()))?
+                            self.process_if_directive(name, value.as_deref())?
                         }
                         Directive::Else => self.process_else_directive()?,
                         Directive::EndIf => self.process_endif_directive()?,
@@ -610,14 +569,14 @@ impl Processor {
             StateEnum::Directive(state) => {
                 match directive {
                     Directive::Def { name, value } => {
-                        self.process_def_directive(name, value.as_ref().map(|v| v.as_str()))?
+                        self.process_def_directive(name, value.as_deref())?
                     }
                     Directive::Else => self.process_else_directive()?,
                     Directive::EndIf => self.process_endif_directive()?,
                     Directive::EndStream => self.process_endstream_directive()?,
                     Directive::Header { version } => self.process_header_directive(version)?,
                     Directive::If { name, value } => {
-                        self.process_if_directive(name, value.as_ref().map(|v| v.as_str()))?
+                        self.process_if_directive(name, value.as_deref())?
                     }
                     Directive::Include { path } => self.process_include_directive(path)?,
                     Directive::IncludeRaw { path } => self.process_includeraw_directive(path)?,

@@ -28,15 +28,11 @@ impl FromStr for Version {
     type Err = Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let parts = s.split('.').collect::<Vec<_>>();
-        match parts.len() {
-            2 if let Ok(major) = parts[0].parse::<u8>()
-                && let Ok(minor) = parts[1].parse::<u8>() =>
-            {
-                Ok(Version { major, minor })
-            }
-            _ => Err(Error::ParsingError),
-        }
+        let (major, minor) = s.split_once('.').ok_or(Error::ParsingError)?;
+        Ok(Version {
+            major: major.parse().map_err(|_| Error::ParsingError)?,
+            minor: minor.parse().map_err(|_| Error::ParsingError)?,
+        })
     }
 }
 

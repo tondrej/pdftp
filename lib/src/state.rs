@@ -1,6 +1,5 @@
 //! The state machine reading a template: text, `\` escapes and tags.
 
-use crate::Eol;
 use crate::directive::Directive;
 use crate::error::Error;
 use crate::processor::Processor;
@@ -74,32 +73,24 @@ impl State<NormalState> {
     /// Writes text and line breaks, and starts an escape at `\` or a tag at `{{`.
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         let position = (processor.source_file.line, processor.source_file.column);
-        match processor.next_byte()? {
-            Some(b) => match b {
-                b'\n' => {
-                    processor.next_line(Eol::Lf)?;
-                    Ok(StateEnum::new())
-                }
-                b'\r' if processor.next_byte_is(b"\n")? => {
-                    processor.next_line(Eol::CrLf)?;
-                    Ok(StateEnum::new())
-                }
-                b'\r' => {
-                    processor.next_line(Eol::Cr)?;
-                    Ok(StateEnum::new())
-                }
-                b'\\' => Ok(self.begin_escaped()),
-                b'{' if processor.next_byte_is(b"{")? => {
-                    processor.state_offset = processor.offset;
-                    processor.state_position = position;
-                    Ok(self.begin_directive())
-                }
-                _ => {
-                    processor.process_byte(b)?;
-                    Ok(StateEnum::new())
-                }
-            },
-            None => Ok(self.finished()),
+        let Some(b) = processor.next_byte()? else {
+            return Ok(self.finished());
+        };
+        if let Some(eol) = processor.line_break(b)? {
+            processor.next_line(eol)?;
+            return Ok(StateEnum::new());
+        }
+        match b {
+            b'\\' => Ok(self.begin_escaped()),
+            b'{' if processor.next_byte_is(b"{")? => {
+                processor.state_offset = processor.offset;
+                processor.state_position = position;
+                Ok(self.begin_directive())
+            }
+            _ => {
+                processor.process_byte(b)?;
+                Ok(StateEnum::new())
+            }
         }
     }
 
@@ -126,11 +117,7 @@ impl State<EscapedState> {
     /// A line break continues the line, any other byte is written as is.
     pub fn advance(self, processor: &mut Processor) -> Result<StateEnum, Error> {
         match processor.next_byte()? {
-            Some(b'\n') => self.continue_line(processor),
-            Some(b'\r') => {
-                processor.next_byte_is(b"\n")?;
-                self.continue_line(processor)
-            }
+            Some(b) if processor.line_break(b)?.is_some() => self.continue_line(processor),
             Some(b) => {
                 processor.process_byte(b)?;
                 Ok(self.end_escape())
