@@ -1,6 +1,7 @@
 //! Object references in tags.
 
 use crate::alias::Alias;
+use crate::obj::ObjId;
 use crate::{GenNum, ObjNum};
 use std::str::FromStr;
 use thiserror::Error;
@@ -12,7 +13,7 @@ pub enum ObjHandle {
     Alias(Alias),
     /// By object and generation number, e.g. `1 0`. The object number is at least 1, the
     /// generation at most 65535.
-    Id(ObjNum, GenNum),
+    Id(ObjId),
 }
 
 #[derive(Error, Debug)]
@@ -36,7 +37,7 @@ impl ObjHandle {
                     && obj_num > 0
                     && gen_num <= 65535 =>
             {
-                Ok(ObjHandle::Id(obj_num, gen_num))
+                Ok(ObjHandle::Id(ObjId::new(obj_num, gen_num)))
             }
             _ => Err(Error::ParsingError),
         }
@@ -54,15 +55,34 @@ impl FromStr for ObjHandle {
 #[cfg(test)]
 mod tests {
     use super::ObjHandle;
+    use crate::obj::ObjId;
 
     #[test]
     fn parse() {
         assert!(
             matches!("pages".parse(), Ok(ObjHandle::Alias(alias)) if alias.as_str() == "pages")
         );
-        assert!(matches!("1 0".parse(), Ok(ObjHandle::Id(1, 0))));
-        assert!(matches!(" 12\t3 ".parse(), Ok(ObjHandle::Id(12, 3))));
-        assert!(matches!("1 65535".parse(), Ok(ObjHandle::Id(1, 65535))));
+        assert!(matches!(
+            "1 0".parse(),
+            Ok(ObjHandle::Id(ObjId {
+                obj_num: 1,
+                gen_num: 0
+            }))
+        ));
+        assert!(matches!(
+            " 12\t3 ".parse(),
+            Ok(ObjHandle::Id(ObjId {
+                obj_num: 12,
+                gen_num: 3
+            }))
+        ));
+        assert!(matches!(
+            "1 65535".parse(),
+            Ok(ObjHandle::Id(ObjId {
+                obj_num: 1,
+                gen_num: 65535
+            }))
+        ));
         for s in ["", "5", "0 0", "1 65536", "1 -1", "a 0", "1 a", "1 0 0"] {
             assert!(s.parse::<ObjHandle>().is_err(), "{s:?}");
         }

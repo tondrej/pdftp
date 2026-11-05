@@ -186,6 +186,7 @@ impl FromStr for Directive {
 #[cfg(test)]
 mod tests {
     use super::{Directive, split_words};
+    use crate::obj::ObjId;
     use crate::obj_handle::ObjHandle;
 
     #[test]
@@ -257,13 +258,19 @@ mod tests {
         assert!(matches!(
             parse("object 3 1"),
             Directive::Object {
-                handle: ObjHandle::Id(3, 1)
+                handle: ObjHandle::Id(ObjId {
+                    obj_num: 3,
+                    gen_num: 1
+                })
             }
         ));
         assert!(matches!(
             parse("ref 3 0"),
             Directive::Reference {
-                handle: ObjHandle::Id(3, 0)
+                handle: ObjHandle::Id(ObjId {
+                    obj_num: 3,
+                    gen_num: 0
+                })
             }
         ));
         assert!(matches!(

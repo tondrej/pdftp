@@ -11,7 +11,7 @@ use args::Args;
 fn show_results(processor: &Processor) {
     eprintln!();
     let mut objects = processor.objects().collect::<Vec<_>>();
-    objects.sort_by_key(|&obj| obj.obj_num);
+    objects.sort_by_key(|&obj| obj.id);
     for obj in objects {
         eprintln!("{:?}", obj);
     }

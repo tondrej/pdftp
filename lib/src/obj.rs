@@ -2,12 +2,32 @@
 
 use crate::alias::Alias;
 use crate::{GenNum, ObjNum};
+use std::fmt::{Display, Formatter};
 
-#[derive(Debug, Clone)]
-/// An object declared by `{{object}}`, or only referenced so far.
-pub struct Obj {
+/// An object number and generation number, ordered by number, then generation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ObjId {
     pub obj_num: ObjNum,
     pub gen_num: GenNum,
+}
+
+impl ObjId {
+    pub fn new(obj_num: ObjNum, gen_num: GenNum) -> Self {
+        Self { obj_num, gen_num }
+    }
+}
+
+/// Formats as `obj_num gen_num`, e.g. `1 0`.
+impl Display for ObjId {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {}", self.obj_num, self.gen_num)
+    }
+}
+
+/// An object declared by `{{object}}`, or only referenced so far.
+#[derive(Debug, Clone)]
+pub struct Obj {
+    pub id: ObjId,
     /// The output offset of its `x y obj`, `None` if it is only referenced.
     pub offset: Option<usize>,
     /// The alias it was declared or referenced by, if any.

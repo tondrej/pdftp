@@ -5,13 +5,13 @@ use crate::byte_reader::ByteReader;
 use crate::conditional::Conditionals;
 use crate::directive::{Directive, ENDSTREAM, STREAM};
 use crate::error::Error;
-use crate::obj::Obj;
+use crate::obj::{Obj, ObjId};
 use crate::obj_handle::ObjHandle;
 use crate::sections::{Sections, XrefError};
 use crate::source_file::{Position, SourceFile};
 use crate::state::State;
 use crate::version::Version;
-use crate::{Eol, GenNum, ObjNum};
+use crate::Eol;
 use std::collections::HashMap;
 use std::fs;
 use std::fs::File;
@@ -33,7 +33,7 @@ enum Pass {
 /// Create it with [`Processor::new`] and run it with [`Processor::execute`].
 pub struct Processor {
     /// Object numbers assigned to aliases, kept across passes so both passes number alike.
-    aliases: HashMap<Alias, (ObjNum, GenNum)>,
+    aliases: HashMap<Alias, ObjId>,
     conditionals: Conditionals,
     /// The files being processed, the template first and the innermost include last.
     frames: Vec<Frame>,
@@ -62,7 +62,7 @@ pub struct Processor {
 
 /// The object of the last `{{object}}` tag, and its stream.
 struct CurrentObject {
-    key: (ObjNum, GenNum),
+    id: ObjId,
     /// The output offset where the data of its stream starts.
     stream_offset: Option<usize>,
     /// `{{streamlen}}` tags that wrote nothing, because the length isn't known yet.
@@ -233,13 +233,18 @@ impl Processor {
 
     fn write_xref_table(&mut self, objects: &[Obj]) -> Result<(), Error> {
         self.write_all(b"xref")?;
-        let sub_sections = objects.chunk_by(|a, b| b.obj_num == a.obj_num + 1);
+        let sub_sections = objects.chunk_by(|a, b| b.id.obj_num == a.id.obj_num + 1);
         for sub_section in sub_sections {
-            write!(self, "\n{} {}", sub_section[0].obj_num, sub_section.len())?;
+            write!(
+                self,
+                "\n{} {}",
+                sub_section[0].id.obj_num,
+                sub_section.len()
+            )?;
             for obj in sub_section {
                 let (offset, gen_num, kind) = match obj.offset {
-                    Some(offset) if obj.obj_num == 0 => (offset, obj.gen_num, 'f'),
-                    Some(offset) => (offset, obj.gen_num, 'n'),
+                    Some(offset) if obj.id.obj_num == 0 => (offset, obj.id.gen_num, 'f'),
+                    Some(offset) => (offset, obj.id.gen_num, 'n'),
                     None => (0, 65535, 'f'),
                 };
                 write!(self, "\n{:010} {:05} {} ", offset, gen_num, kind)?;
@@ -295,7 +300,7 @@ impl Processor {
         if let Some(stream_offset) = object.stream_offset.take() {
             let stream_len = (self.offset - stream_offset).saturating_sub(eol_size);
             let unwritten = std::mem::take(&mut object.unwritten_streamlens);
-            if let Some(obj) = self.sections.current_mut().get_mut(&object.key) {
+            if let Some(obj) = self.sections.current_mut().get_mut(&object.id) {
                 obj.stream_len = Some(stream_len);
             }
             // the unwritten lengths will be written in the next pass
@@ -350,35 +355,35 @@ impl Processor {
         Ok(())
     }
 
-    fn ensure_object(&mut self, handle: &ObjHandle) -> (ObjNum, GenNum) {
-        let key = match handle {
+    fn ensure_object(&mut self, handle: &ObjHandle) -> ObjId {
+        let id = match handle {
             ObjHandle::Alias(alias) => {
                 let max_obj_num = self.sections.max_obj_num();
                 *self
                     .aliases
                     .entry(alias.clone())
-                    .or_insert((max_obj_num + 1, 0))
+                    .or_insert(ObjId::new(max_obj_num + 1, 0))
             }
-            ObjHandle::Id(obj_num, gen_num) => (*obj_num, *gen_num),
+            ObjHandle::Id(id) => *id,
         };
-        if self.sections.find(key).is_none() {
-            let obj = new_obj(key, handle);
-            self.sections.current_mut().insert(key, obj);
+        if self.sections.find(id).is_none() {
+            let obj = new_obj(id, handle);
+            self.sections.current_mut().insert(id, obj);
         }
-        key
+        id
     }
 
     fn process_object_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
-        if let ObjHandle::Id(obj_num, gen_num) = handle
-            && self.sections.is_aliased((*obj_num, *gen_num))
+        if let ObjHandle::Id(id) = handle
+            && self.sections.is_aliased(*id)
         {
             return Err(Error::invalid_directive(self));
         }
-        let key = self.ensure_object(handle);
+        let id = self.ensure_object(handle);
         if self
             .sections
             .current()
-            .get(&key)
+            .get(&id)
             .is_some_and(|obj| obj.offset.is_some())
         {
             return Err(Error::invalid_directive(self));
@@ -386,12 +391,12 @@ impl Processor {
         let offset = self.offset;
         self.sections
             .current_mut()
-            .entry(key)
-            .or_insert_with(|| new_obj(key, handle))
+            .entry(id)
+            .or_insert_with(|| new_obj(id, handle))
             .offset = Some(offset);
-        write!(self, "{} {} obj", key.0, key.1)?;
+        write!(self, "{} obj", id)?;
         self.object = Some(CurrentObject {
-            key,
+            id,
             stream_offset: None,
             unwritten_streamlens: 0,
         });
@@ -400,8 +405,8 @@ impl Processor {
 
     /// `{{ref}}`: writes an `x y R` reference.
     fn process_ref_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
-        let (obj_num, gen_num) = self.ensure_object(handle);
-        Ok(write!(self, "{} {} R", obj_num, gen_num)?)
+        let id = self.ensure_object(handle);
+        Ok(write!(self, "{} R", id)?)
     }
 
     fn process_startxref_directive(&mut self) -> Result<(), Error> {
@@ -414,8 +419,8 @@ impl Processor {
     }
 
     fn process_startxrefobj_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
-        let key = self.ensure_object(handle);
-        match self.sections.declared_offset(key) {
+        let id = self.ensure_object(handle);
+        match self.sections.declared_offset(id) {
             Some(offset) => Ok(write!(self, "startxref\n{}\n", offset)?),
             None => Err(Error::handle_not_found(self, handle)),
         }
@@ -441,10 +446,10 @@ impl Processor {
     }
 
     fn process_streamlen_directive(&mut self) -> Result<(), Error> {
-        let Some(key) = self.object.as_ref().map(|object| object.key) else {
+        let Some(id) = self.object.as_ref().map(|object| object.id) else {
             return Err(Error::invalid_directive(self));
         };
-        let stream_len = self.sections.stream_len(key);
+        let stream_len = self.sections.stream_len(id);
         match (stream_len, self.pass) {
             (Some(stream_len), _) => Ok(write!(self, "{}", stream_len)?),
             (None, Pass::First) => {
@@ -458,15 +463,11 @@ impl Processor {
     }
 
     fn process_trailer_directive(&mut self) -> Result<(), Error> {
-        let Some(&(obj_num, gen_num)) = self.aliases.get("catalog") else {
+        let Some(&catalog) = self.aliases.get("catalog") else {
             return Err(Error::catalog_not_found(self));
         };
         let size = self.sections.max_obj_num() + 1;
-        write!(
-            self,
-            "trailer <</Root {} {} R /Size {}",
-            obj_num, gen_num, size
-        )?;
+        write!(self, "trailer <</Root {} R /Size {}", catalog, size)?;
         if let Some(offset) = self.sections.prev_xref_offset() {
             write!(self, " /Prev {}", offset)?;
         }
@@ -630,10 +631,9 @@ impl Processor {
     }
 }
 
-fn new_obj((obj_num, gen_num): (ObjNum, GenNum), handle: &ObjHandle) -> Obj {
+fn new_obj(id: ObjId, handle: &ObjHandle) -> Obj {
     Obj {
-        obj_num,
-        gen_num,
+        id,
         offset: None,
         alias: match handle {
             ObjHandle::Alias(alias) => Some(alias.clone()),

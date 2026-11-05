@@ -1,5 +1,6 @@
 //! Errors while processing a template.
 
+use crate::obj::ObjId;
 use crate::obj_handle::ObjHandle;
 use crate::processor::Processor;
 use crate::source_file::SourceFile;
@@ -40,11 +41,10 @@ pub enum Error {
         alias: String,
     },
     /// `{{startxrefobj x y}}` before object `x y` is declared.
-    #[error("{source_file}: Object not found: {obj_num}, {gen_num}")]
+    #[error("{source_file}: Object not found: {}, {}", .obj_id.obj_num, .obj_id.gen_num)]
     ObjectNotFound {
         source_file: SourceFile,
-        obj_num: ObjNum,
-        gen_num: GenNum,
+        obj_id: ObjId,
     },
     /// `{{var name}}` of a variable that isn't defined.
     #[error("{source_file}: Variable not found: {name:?}")]
@@ -134,9 +134,7 @@ impl Error {
     pub fn handle_not_found(processor: &Processor, handle: &ObjHandle) -> Error {
         match handle {
             ObjHandle::Alias(alias) => Self::alias_not_found(processor, alias.as_str()),
-            ObjHandle::Id(obj_num, gen_num) => {
-                Self::object_not_found(processor, *obj_num, *gen_num)
-            }
+            ObjHandle::Id(obj_id) => Self::object_not_found(processor, *obj_id),
         }
     }
 
@@ -149,11 +147,10 @@ impl Error {
     }
 
     /// Creates [`Error::ObjectNotFound`].
-    pub fn object_not_found(processor: &Processor, obj_num: ObjNum, gen_num: GenNum) -> Error {
+    pub fn object_not_found(processor: &Processor, obj_id: ObjId) -> Error {
         Error::ObjectNotFound {
             source_file: location(processor),
-            obj_num,
-            gen_num,
+            obj_id,
         }
     }
 
