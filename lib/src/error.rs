@@ -84,7 +84,7 @@ pub enum Error {
 fn location(processor: &Processor) -> SourceFile {
     let mut source_file = processor.source_file().clone();
     if processor.state == State::Directive {
-        (source_file.line, source_file.column) = processor.tag.position;
+        (source_file.line, source_file.column) = processor.directive_position;
     }
     source_file
 }
@@ -144,7 +144,7 @@ impl Error {
     pub fn invalid_directive(processor: &Processor) -> Error {
         Error::InvalidDirective {
             source_file: location(processor),
-            directive: String::from_utf8_lossy(&processor.tag.text).into_owned(),
+            directive: String::from_utf8_lossy(&processor.directive_text).into_owned(),
         }
     }
 

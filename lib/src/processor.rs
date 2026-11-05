@@ -9,7 +9,7 @@ use crate::obj::Obj;
 use crate::obj_handle::ObjHandle;
 use crate::sections::{Sections, XrefError};
 use crate::source_file::SourceFile;
-use crate::state::{State, Tag};
+use crate::state::State;
 use crate::version::Version;
 use crate::{Eol, GenNum, ObjNum};
 use std::collections::HashMap;
@@ -54,7 +54,10 @@ pub struct Processor {
     /// The number of bytes written so far in this pass.
     pub(crate) offset: usize,
     pub(crate) state: State,
-    pub(crate) tag: Tag,
+    /// The text of the directive being read, between `{{` and `}}`.
+    pub(crate) directive_text: Vec<u8>,
+    /// The line and column of the opening `{{` of the directive being read.
+    pub(crate) directive_position: (usize, usize),
 }
 
 /// The object of the last `{{object}}` tag, and its stream.
@@ -149,7 +152,8 @@ impl Processor {
             initial_variables: variables.clone(),
             variables,
             state: State::Normal,
-            tag: Tag::default(),
+            directive_text: vec![],
+            directive_position: (1, 1),
             input: source_file,
             offset: 0,
             last_eol: None,
@@ -327,7 +331,7 @@ impl Processor {
         }
         self.frames.push(Frame::open(source_file)?);
         self.state = State::Normal;
-        self.tag.text.clear();
+        self.directive_text.clear();
         self.process()?;
         self.frames.pop();
         Ok(())
@@ -546,7 +550,7 @@ impl Processor {
             Directive::Var { name } => self.process_var_directive(name)?,
             Directive::XRef => self.process_xref_directive()?,
         }
-        self.tag.text.clear();
+        self.directive_text.clear();
         Ok(())
     }
 
@@ -601,7 +605,7 @@ impl Processor {
         self.frames = vec![Frame::open(self.input.clone())?];
         self.pass = mode;
         self.state = State::Normal;
-        self.tag.text.clear();
+        self.directive_text.clear();
         self.offset = 0;
         self.variables = self.initial_variables.clone();
         self.conditionals = Conditionals::default();
