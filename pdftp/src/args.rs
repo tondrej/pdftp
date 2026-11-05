@@ -11,7 +11,7 @@ pub struct Args {
     pub output_filename: String,
     /// A variable for {{var}} and {{if}}; can be given more than once
     #[arg(short, long, value_name = "KEY=VALUE", value_parser = parse_key_val)]
-    pub variable: Option<Vec<(String, String)>>,
+    pub variable: Vec<(String, String)>,
 }
 
 /// Parses a `KEY=VALUE` pair, splitting at the first `=`.
@@ -62,7 +62,7 @@ mod tests {
             ("in", "out")
         );
         assert_eq!(
-            args.variable.unwrap(),
+            args.variable,
             [
                 ("a".to_string(), "1".to_string()),
                 ("b".to_string(), "2".to_string())
@@ -76,7 +76,7 @@ mod tests {
             "out",
         ])
         .unwrap();
-        assert!(args.variable.is_none());
+        assert!(args.variable.is_empty());
         for argv in [
             vec!["pdftp", "-i", "in"],
             vec!["pdftp", "-o", "out"],

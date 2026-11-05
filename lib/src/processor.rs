@@ -124,7 +124,7 @@ impl Processor {
     pub fn new<P: AsRef<Path>, Q: AsRef<Path>>(
         input_path: P,
         output_path: Q,
-        variables: Option<Vec<(String, String)>>,
+        variables: impl IntoIterator<Item = (String, String)>,
     ) -> Result<Self, Error> {
         let source_file = SourceFile::new(input_path)?;
         if let Ok(output_path) = output_path.as_ref().canonicalize()
@@ -136,10 +136,7 @@ impl Processor {
             )
             .into());
         }
-        let variables: HashMap<String, String> = match variables {
-            Some(variables) => variables.into_iter().collect(),
-            None => HashMap::new(),
-        };
+        let variables: HashMap<String, String> = variables.into_iter().collect();
         Ok(Self {
             sections: Sections::new(),
             output_path: output_path.as_ref().to_path_buf(),

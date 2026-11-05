@@ -10,7 +10,7 @@
 //! use pdftp_lib::processor::Processor;
 //!
 //! let variables = vec![("title".to_string(), "Test".to_string())];
-//! let mut processor = Processor::new("template.in", "output.pdf", Some(variables))?;
+//! let mut processor = Processor::new("template.in", "output.pdf", variables)?;
 //! processor.execute()?;
 //! # Ok::<(), pdftp_lib::error::Error>(())
 //! ```
@@ -100,8 +100,8 @@ mod tests {
         let variables = variables
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        let mut processor = Processor::new(&input, &output, Some(variables))?;
+            .collect::<Vec<_>>();
+        let mut processor = Processor::new(&input, &output, variables)?;
         processor.execute()?;
         drop(processor);
         Ok(fs::read(&output)?)
@@ -210,14 +210,14 @@ mod tests {
         let input = dir.join("same_file.in");
         fs::write(&input, "data").unwrap();
         assert!(matches!(
-            Processor::new(&input, &input, None),
+            Processor::new(&input, &input, []),
             Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists
         ));
         assert_eq!(fs::read_to_string(&input).unwrap(), "data");
 
         let output = dir.join("missing_input.pdf");
         fs::write(&output, "keep").unwrap();
-        assert!(Processor::new(dir.join("missing.in"), &output, None).is_err());
+        assert!(Processor::new(dir.join("missing.in"), &output, []).is_err());
         assert_eq!(fs::read_to_string(&output).unwrap(), "keep");
 
         let output = dir.join("failed_run.pdf");
@@ -226,7 +226,7 @@ mod tests {
         for template in ["x{{var nope}}", "x{{object o}}{{streamlen}}"] {
             fs::write(&output, "keep").unwrap();
             fs::write(&input, template).unwrap();
-            let mut processor = Processor::new(&input, &output, None).unwrap();
+            let mut processor = Processor::new(&input, &output, []).unwrap();
             assert!(processor.execute().is_err(), "{template}");
             drop(processor);
             assert_eq!(fs::read_to_string(&output).unwrap(), "keep", "{template}");
@@ -234,7 +234,7 @@ mod tests {
         }
 
         fs::write(&input, "new").unwrap();
-        let mut processor = Processor::new(&input, &output, None).unwrap();
+        let mut processor = Processor::new(&input, &output, []).unwrap();
         processor.execute().unwrap();
         drop(processor);
         assert_eq!(fs::read_to_string(&output).unwrap(), "new");
@@ -730,7 +730,7 @@ mod tests {
             + "\n{{object b}}\n{{object c}}<</Length {{streamlen}}>>{{stream}}\n\
             {{startxrefobj b}}{{endstream}}\n";
         fs::write(&input, template).unwrap();
-        let mut processor = Processor::new(&input, &output, None).unwrap();
+        let mut processor = Processor::new(&input, &output, []).unwrap();
         processor.execute().unwrap();
         let first = fs::read(&output).unwrap();
         processor.execute().unwrap();
@@ -1153,8 +1153,8 @@ mod tests {
         let variables = variables
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        let mut processor = Processor::new(input, &output, Some(variables)).unwrap();
+            .collect::<Vec<_>>();
+        let mut processor = Processor::new(input, &output, variables).unwrap();
         processor.execute().unwrap();
         drop(processor);
         fs::read(&output).unwrap()
@@ -1165,10 +1165,10 @@ mod tests {
         let mut processor = Processor::new(
             "../data/example01/example01.in",
             "../data/example01/test_output.pdf",
-            Some(vec![
+            [
                 ("cat_ver".to_string(), "1.7".to_string()),
                 ("description".to_string(), "Test".to_string()),
-            ]),
+            ],
         )
         .unwrap();
         processor.execute().unwrap();
