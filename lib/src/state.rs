@@ -31,7 +31,7 @@ impl State {
 
 /// Writes text and line breaks, and starts an escape at `\` or a tag at `{{`.
 fn normal(processor: &mut Processor) -> Result<State, Error> {
-    let position = (processor.source_file().line, processor.source_file().column);
+    let position = processor.source_file().position;
     let Some(b) = processor.next_byte()? else {
         return Ok(State::Finished);
     };
@@ -66,7 +66,7 @@ fn escaped(processor: &mut Processor) -> Result<State, Error> {
 
 /// Skips the next line's leading spaces and tabs.
 fn continue_line(processor: &mut Processor) -> Result<State, Error> {
-    processor.source_file_mut().next_line();
+    processor.source_file_mut().position.next_line();
     while let Some(b' ' | b'\t') = processor.peek_byte()? {
         processor.next_byte()?;
     }

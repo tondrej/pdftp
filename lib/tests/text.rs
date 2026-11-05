@@ -18,7 +18,7 @@ fn escapes() {
     );
     assert!(matches!(
         try_run("escape_line_count", "a\\\nb\n{{bogus}}", &[]),
-        Err(Error::InvalidDirective { source_file, .. }) if source_file.line == 3
+        Err(Error::InvalidDirective { source_file, .. }) if source_file.position.line == 3
     ));
     assert!(matches!(
         try_run("escape_eof", "abc\\", &[]),

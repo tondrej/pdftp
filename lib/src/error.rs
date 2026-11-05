@@ -84,7 +84,7 @@ pub enum Error {
 fn location(processor: &Processor) -> SourceFile {
     let mut source_file = processor.source_file().clone();
     if processor.state == State::Directive {
-        (source_file.line, source_file.column) = processor.directive_position;
+        source_file.position = processor.directive_position;
     }
     source_file
 }

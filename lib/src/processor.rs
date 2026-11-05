@@ -8,7 +8,7 @@ use crate::error::Error;
 use crate::obj::Obj;
 use crate::obj_handle::ObjHandle;
 use crate::sections::{Sections, XrefError};
-use crate::source_file::SourceFile;
+use crate::source_file::{Position, SourceFile};
 use crate::state::State;
 use crate::version::Version;
 use crate::{Eol, GenNum, ObjNum};
@@ -57,7 +57,7 @@ pub struct Processor {
     /// The text of the directive being read, between `{{` and `}}`.
     pub(crate) directive_text: Vec<u8>,
     /// The line and column of the opening `{{` of the directive being read.
-    pub(crate) directive_position: (usize, usize),
+    pub(crate) directive_position: Position,
 }
 
 /// The object of the last `{{object}}` tag, and its stream.
@@ -153,7 +153,7 @@ impl Processor {
             variables,
             state: State::Normal,
             directive_text: vec![],
-            directive_position: (1, 1),
+            directive_position: Position::START,
             input: source_file,
             offset: 0,
             last_eol: None,
@@ -192,7 +192,7 @@ impl Processor {
         let b = self.mut_reader().next_byte()?;
         // UTF-8 continuation bytes don't start a new column
         if b.is_some_and(|b| b != b'\n' && b != b'\r' && b & 0xc0 != 0x80) {
-            self.source_file_mut().next_column();
+            self.source_file_mut().position.next_column();
         }
         Ok(b)
     }
@@ -220,7 +220,7 @@ impl Processor {
     /// Writes a line break from the template, unless it is in a skipped branch, and advances
     /// to the next line.
     pub(crate) fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
-        self.source_file_mut().next_line();
+        self.source_file_mut().position.next_line();
         let offset = self.offset;
         for &b in eol.as_bytes() {
             self.process_byte(b)?;
