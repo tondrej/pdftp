@@ -17,6 +17,15 @@ pub enum State {
     Finished,
 }
 
+/// The tag being read.
+#[derive(Debug, Default)]
+pub struct Tag {
+    /// The text between `{{` and `}}`.
+    pub text: Vec<u8>,
+    /// The line and column of the opening `{{`.
+    pub position: (usize, usize),
+}
+
 impl State {
     /// Reads from the processor's current file and returns the next state.
     pub fn advance(self, processor: &mut Processor) -> Result<State, Error> {
@@ -42,8 +51,7 @@ fn normal(processor: &mut Processor) -> Result<State, Error> {
     match b {
         b'\\' => Ok(State::Escaped),
         b'{' if processor.next_byte_is(b"{")? => {
-            processor.state_offset = processor.offset;
-            processor.state_position = position;
+            processor.tag.position = position;
             Ok(State::Directive)
         }
         _ => {
@@ -79,7 +87,7 @@ fn continue_line(processor: &mut Processor) -> Result<State, Error> {
 fn directive(processor: &mut Processor) -> Result<State, Error> {
     match processor.next_byte()? {
         Some(b'}') if processor.next_byte_is(b"}")? => {
-            let directive = std::str::from_utf8(&processor.state_data)
+            let directive = std::str::from_utf8(&processor.tag.text)
                 .ok()
                 .and_then(|s| s.parse::<Directive>().ok())
                 .ok_or_else(|| Error::invalid_directive(processor))?;
@@ -87,7 +95,7 @@ fn directive(processor: &mut Processor) -> Result<State, Error> {
             Ok(State::Normal)
         }
         Some(b) if b != b'\n' && b != b'\r' => {
-            processor.state_data.push(b);
+            processor.tag.text.push(b);
             Ok(State::Directive)
         }
         _ => Err(Error::invalid_directive(processor)),

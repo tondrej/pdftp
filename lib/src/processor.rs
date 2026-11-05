@@ -2,14 +2,14 @@
 
 use crate::alias::Alias;
 use crate::byte_reader::ByteReader;
-use crate::conditional::Conditional;
+use crate::conditional::Conditionals;
 use crate::directive::{Directive, ENDSTREAM, STREAM};
 use crate::error::Error;
 use crate::obj::Obj;
 use crate::obj_handle::ObjHandle;
 use crate::sections::{Sections, XrefError};
 use crate::source_file::SourceFile;
-use crate::state::State;
+use crate::state::{State, Tag};
 use crate::version::Version;
 use crate::{Eol, GenNum, ObjNum};
 use std::collections::HashMap;
@@ -34,10 +34,7 @@ enum Pass {
 pub struct Processor {
     /// Object numbers assigned to aliases, kept across passes so both passes number alike.
     aliases: HashMap<Alias, (ObjNum, GenNum)>,
-    /// The open `{{if}}` tags, innermost last.
-    conditionals: Vec<Conditional>,
-    /// Whether output is currently written, i.e. every open `{{if}}` is in its taken branch.
-    conditionals_result: bool,
+    conditionals: Conditionals,
     /// The files being processed, the template first and the innermost include last.
     frames: Vec<Frame>,
     /// The template.
@@ -48,13 +45,8 @@ pub struct Processor {
     last_eol: Option<Eol>,
     pass: Pass,
     /// The object of the last `{{object}}` tag.
-    object: Option<(ObjNum, GenNum)>,
+    object: Option<CurrentObject>,
     sections: Sections,
-    /// The output offset where the data of the current object's stream starts.
-    stream_offset: Option<usize>,
-    /// `{{streamlen}}` tags of the current object that wrote nothing, because the length isn't
-    /// known yet.
-    unwritten_streamlens: usize,
     output_path: PathBuf,
     variables: HashMap<String, String>,
     /// The temporary output file, open during the second pass.
@@ -62,12 +54,16 @@ pub struct Processor {
     /// The number of bytes written so far in this pass.
     pub(crate) offset: usize,
     pub(crate) state: State,
-    /// The text of the tag being read, between `{{` and `}}`.
-    pub(crate) state_data: Vec<u8>,
-    /// The output offset where the tag being read started.
-    pub(crate) state_offset: usize,
-    /// The line and column of the opening `{{` of the tag being read.
-    pub(crate) state_position: (usize, usize),
+    pub(crate) tag: Tag,
+}
+
+/// The object of the last `{{object}}` tag, and its stream.
+struct CurrentObject {
+    key: (ObjNum, GenNum),
+    /// The output offset where the data of its stream starts.
+    stream_offset: Option<usize>,
+    /// `{{streamlen}}` tags that wrote nothing, because the length isn't known yet.
+    unwritten_streamlens: usize,
 }
 
 /// A file being processed.
@@ -146,22 +142,17 @@ impl Processor {
         };
         Ok(Self {
             sections: Sections::new(),
-            stream_offset: None,
-            unwritten_streamlens: 0,
             output_path: output_path.as_ref().to_path_buf(),
             writer: None,
             pass: Pass::First,
-            conditionals: vec![],
-            conditionals_result: true,
+            conditionals: Conditionals::default(),
             frames: vec![],
             object: None,
             aliases: HashMap::new(),
             initial_variables: variables.clone(),
             variables,
             state: State::Normal,
-            state_offset: 0,
-            state_position: (1, 1),
-            state_data: Vec::with_capacity(255),
+            tag: Tag::default(),
             input: source_file,
             offset: 0,
             last_eol: None,
@@ -256,15 +247,9 @@ impl Processor {
         Ok(())
     }
 
-    /// Whether every open `{{if}}` is in its taken branch.
-    pub fn eval_conditionals(&self) -> bool {
-        // `on` is false in the else branch, which is taken when the condition doesn't match
-        self.conditionals.iter().all(|c| c.matches == c.on)
-    }
-
     /// Writes a byte of template text, unless it is in a skipped branch.
     pub fn process_byte(&mut self, b: u8) -> Result<(), Error> {
-        if !self.conditionals_result {
+        if !self.conditionals.is_active() {
             return Ok(());
         }
 
@@ -288,41 +273,34 @@ impl Processor {
     }
 
     fn process_else_directive(&mut self) -> Result<(), Error> {
-        let conditional = match self.conditionals.last_mut() {
-            Some(conditional) if conditional.on => conditional,
-            _ => return Err(Error::invalid_directive(self)),
-        };
-        conditional.on = false;
-        self.conditionals_result = self.eval_conditionals();
+        if !self.conditionals.else_branch() {
+            return Err(Error::invalid_directive(self));
+        }
         Ok(())
     }
 
     fn process_endif_directive(&mut self) -> Result<(), Error> {
-        if self.conditionals.pop().is_none() {
+        if !self.conditionals.close() {
             return Err(Error::invalid_directive(self));
         }
-        self.conditionals_result = self.eval_conditionals();
         Ok(())
     }
 
     fn process_endstream_directive(&mut self) -> Result<(), Error> {
-        match self.object {
-            Some(key) => {
-                let eol_size = self.last_eol.map_or(0, |eol| eol.as_bytes().len());
-                if let Some(stream_offset) = self.stream_offset.take() {
-                    let stream_len = (self.offset - stream_offset).saturating_sub(eol_size);
-                    if let Some(obj) = self.sections.current_mut().get_mut(&key) {
-                        obj.stream_len = Some(stream_len);
-                    }
-                    // the unwritten lengths will be written in the next pass
-                    self.offset += stream_len.to_string().len() * self.unwritten_streamlens;
-                    self.unwritten_streamlens = 0;
-                }
-                self.write_all(ENDSTREAM.as_bytes())?;
-                Ok(())
+        let eol_size = self.last_eol.map_or(0, |eol| eol.as_bytes().len());
+        let Some(object) = self.object.as_mut() else {
+            return Err(Error::invalid_directive(self));
+        };
+        if let Some(stream_offset) = object.stream_offset.take() {
+            let stream_len = (self.offset - stream_offset).saturating_sub(eol_size);
+            let unwritten = std::mem::take(&mut object.unwritten_streamlens);
+            if let Some(obj) = self.sections.current_mut().get_mut(&object.key) {
+                obj.stream_len = Some(stream_len);
             }
-            _ => Err(Error::invalid_directive(self)),
+            // the unwritten lengths will be written in the next pass
+            self.offset += stream_len.to_string().len() * unwritten;
         }
+        Ok(self.write_all(ENDSTREAM.as_bytes())?)
     }
 
     fn process_header_directive(&mut self, version: &Version) -> Result<(), Error> {
@@ -337,8 +315,7 @@ impl Processor {
             (Some(_), None) => true,
             (None, _) => false,
         };
-        self.conditionals.push(Conditional { matches, on: true });
-        self.conditionals_result = self.eval_conditionals();
+        self.conditionals.open(matches);
         Ok(())
     }
 
@@ -353,7 +330,7 @@ impl Processor {
         }
         self.frames.push(Frame::open(source_file)?);
         self.state = State::Normal;
-        self.state_data.clear();
+        self.tag.text.clear();
         self.process()?;
         self.frames.pop();
         Ok(())
@@ -412,9 +389,11 @@ impl Processor {
             .or_insert_with(|| new_obj(key, handle))
             .offset = Some(offset);
         write!(self, "{} {} obj", key.0, key.1)?;
-        self.object = Some(key);
-        self.stream_offset = None;
-        self.unwritten_streamlens = 0;
+        self.object = Some(CurrentObject {
+            key,
+            stream_offset: None,
+            unwritten_streamlens: 0,
+        });
         Ok(())
     }
 
@@ -442,32 +421,35 @@ impl Processor {
     }
 
     fn process_stream_directive(&mut self) -> Result<(), Error> {
-        match self.object {
-            Some(_) => {
-                self.write_all(STREAM.as_bytes())?;
-                if self.peek_byte_is(b"\r\n")?
-                    && let Some(b) = self.next_byte()?
-                    && let Some(eol) = self.line_break(b)?
-                {
-                    self.next_line(eol)?;
-                    self.last_eol = None;
-                }
-                self.stream_offset = Some(self.offset);
-                Ok(())
-            }
-            _ => Err(Error::invalid_directive(self)),
+        if self.object.is_none() {
+            return Err(Error::invalid_directive(self));
         }
+        self.write_all(STREAM.as_bytes())?;
+        if self.peek_byte_is(b"\r\n")?
+            && let Some(b) = self.next_byte()?
+            && let Some(eol) = self.line_break(b)?
+        {
+            self.next_line(eol)?;
+            self.last_eol = None;
+        }
+        let offset = self.offset;
+        if let Some(object) = self.object.as_mut() {
+            object.stream_offset = Some(offset);
+        }
+        Ok(())
     }
 
     fn process_streamlen_directive(&mut self) -> Result<(), Error> {
-        let Some(key) = self.object else {
+        let Some(key) = self.object.as_ref().map(|object| object.key) else {
             return Err(Error::invalid_directive(self));
         };
         let stream_len = self.sections.stream_len(key);
         match (stream_len, self.pass) {
             (Some(stream_len), _) => Ok(write!(self, "{}", stream_len)?),
             (None, Pass::First) => {
-                self.unwritten_streamlens += 1;
+                if let Some(object) = self.object.as_mut() {
+                    object.unwritten_streamlens += 1;
+                }
                 Ok(())
             }
             (None, Pass::Second) => Err(Error::invalid_directive(self)),
@@ -548,7 +530,7 @@ impl Processor {
             Directive::If { name, value } => self.process_if_directive(name, value.as_deref())?,
             Directive::Else => self.process_else_directive()?,
             Directive::EndIf => self.process_endif_directive()?,
-            _ if !self.conditionals_result => {}
+            _ if !self.conditionals.is_active() => {}
             Directive::Def { name, value } => self.process_def_directive(name, value.as_deref())?,
             Directive::EndStream => self.process_endstream_directive()?,
             Directive::Header { version } => self.process_header_directive(version)?,
@@ -567,7 +549,7 @@ impl Processor {
             Directive::Var { name } => self.process_var_directive(name)?,
             Directive::XRef => self.process_xref_directive()?,
         }
-        self.state_data.clear();
+        self.tag.text.clear();
         Ok(())
     }
 
@@ -622,17 +604,14 @@ impl Processor {
         self.frames = vec![Frame::open(self.input.clone())?];
         self.pass = mode;
         self.state = State::Normal;
-        self.state_data.clear();
+        self.tag.text.clear();
         self.offset = 0;
         self.variables = self.initial_variables.clone();
-        self.conditionals.clear();
-        self.conditionals_result = true;
+        self.conditionals = Conditionals::default();
         match mode {
             Pass::First => self.sections = Sections::new(),
             Pass::Second => self.sections.restart(),
         }
-        self.stream_offset = None;
-        self.unwritten_streamlens = 0;
         self.object = None;
         self.last_eol = None;
         Ok(())
