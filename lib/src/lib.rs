@@ -198,7 +198,7 @@ mod tests {
         ));
         assert!(matches!(
             try_run("escape_eof", "abc\\", &[]),
-            Err(Error::EOF { .. })
+            Err(Error::Eof { .. })
         ));
     }
 
@@ -398,7 +398,7 @@ mod tests {
             ("unclosed_nested_if", "{{if x}}{{if y}}{{endif}}"),
         ] {
             assert!(
-                matches!(try_run(name, template, &[]), Err(Error::EOF { .. })),
+                matches!(try_run(name, template, &[]), Err(Error::Eof { .. })),
                 "{name}"
             );
         }

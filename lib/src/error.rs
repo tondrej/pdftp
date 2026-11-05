@@ -18,22 +18,13 @@ pub enum Error {
     /// ([`std::io::ErrorKind::AlreadyExists`]).
     #[error(transparent)]
     Io(#[from] std::io::Error),
-    /// Not currently raised.
-    #[error("No source file")]
-    NoSourceFile,
     /// The template ended in the middle of something: a `\` escape at the very end, or an
     /// `{{if}}` without its `{{endif}}`.
     #[error("{source_file}: Unexpected end of file")]
-    EOF { source_file: SourceFile },
+    Eof { source_file: SourceFile },
     /// The state machine was advanced after it finished. Indicates a bug.
     #[error("Processing finished already")]
     Finished,
-    /// A tag was processed outside of the tag state. Indicates a bug.
-    #[error("{source_file}: Invalid state: {state:?}")]
-    InvalidState {
-        source_file: SourceFile,
-        state: State,
-    },
     /// A tag that can't be parsed or isn't allowed where it is, e.g. an unknown tag, a wrong
     /// number of arguments, `{{else}}` without `{{if}}`, `{{startxref}}` before its `{{xref}}`
     /// or a recursive `{{include}}`. `directive` is the text between `{{` and `}}`.
@@ -41,12 +32,6 @@ pub enum Error {
     InvalidDirective {
         source_file: SourceFile,
         directive: String,
-    },
-    /// Not currently raised.
-    #[error("{source_file}: Invalid reference: {reference:?}")]
-    InvalidReference {
-        source_file: SourceFile,
-        reference: String,
     },
     /// `{{startxrefobj alias}}` before the object with that alias is declared.
     #[error("{source_file}: Alias not found: {alias:?}")]
@@ -137,9 +122,9 @@ impl Error {
         }
     }
 
-    /// Creates [`Error::EOF`].
+    /// Creates [`Error::Eof`].
     pub fn eof(processor: &Processor) -> Error {
-        Error::EOF {
+        Error::Eof {
             source_file: location(processor),
         }
     }
@@ -160,22 +145,6 @@ impl Error {
         Error::InvalidDirective {
             source_file: location(processor),
             directive: String::from_utf8_lossy(&processor.tag.text).into_owned(),
-        }
-    }
-
-    /// Creates [`Error::InvalidReference`].
-    pub fn invalid_reference(processor: &Processor, reference: &str) -> Error {
-        Error::InvalidReference {
-            source_file: location(processor),
-            reference: reference.to_string(),
-        }
-    }
-
-    /// Creates [`Error::InvalidState`].
-    pub fn invalid_state(processor: &Processor) -> Error {
-        Error::InvalidState {
-            source_file: location(processor),
-            state: processor.state,
         }
     }
 
