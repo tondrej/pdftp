@@ -160,7 +160,7 @@ impl Processor {
     }
 
     /// The reader of the file being processed.
-    pub fn mut_reader(&mut self) -> &mut ByteReader<File> {
+    fn mut_reader(&mut self) -> &mut ByteReader<File> {
         &mut self.frames.last_mut().unwrap().reader
     }
 
@@ -176,18 +176,18 @@ impl Processor {
     }
 
     /// The next byte of the file being processed, without consuming it.
-    pub fn peek_byte(&mut self) -> Result<Option<u8>, Error> {
+    pub(crate) fn peek_byte(&mut self) -> Result<Option<u8>, Error> {
         Ok(self.mut_reader().peek_byte()?)
     }
 
     /// Whether the next byte is one of `bytes`, without consuming it.
-    pub fn peek_byte_is(&mut self, bytes: &[u8]) -> Result<bool, Error> {
+    fn peek_byte_is(&mut self, bytes: &[u8]) -> Result<bool, Error> {
         Ok(self.peek_byte()?.is_some_and(|b| bytes.contains(&b)))
     }
 
     /// Consumes the next byte, advancing the column. A UTF-8 character counts as one column;
     /// line breaks are counted by [`Processor::next_line`].
-    pub fn next_byte(&mut self) -> Result<Option<u8>, Error> {
+    pub(crate) fn next_byte(&mut self) -> Result<Option<u8>, Error> {
         let b = self.mut_reader().next_byte()?;
         // UTF-8 continuation bytes don't start a new column
         if b.is_some_and(|b| b != b'\n' && b != b'\r' && b & 0xc0 != 0x80) {
@@ -197,7 +197,7 @@ impl Processor {
     }
 
     /// Consumes the next byte if it is one of `bytes`.
-    pub fn next_byte_is(&mut self, bytes: &[u8]) -> Result<bool, Error> {
+    pub(crate) fn next_byte_is(&mut self, bytes: &[u8]) -> Result<bool, Error> {
         let result = self.peek_byte_is(bytes)?;
         if result {
             self.next_byte()?;
@@ -207,7 +207,7 @@ impl Processor {
 
     /// The line break starting with `b`, which was just consumed, if it is one. Consumes the
     /// `\n` of a `\r\n`.
-    pub fn line_break(&mut self, b: u8) -> Result<Option<Eol>, Error> {
+    pub(crate) fn line_break(&mut self, b: u8) -> Result<Option<Eol>, Error> {
         Ok(match b {
             b'\n' => Some(Eol::Lf),
             b'\r' if self.next_byte_is(b"\n")? => Some(Eol::CrLf),
@@ -218,7 +218,7 @@ impl Processor {
 
     /// Writes a line break from the template, unless it is in a skipped branch, and advances
     /// to the next line.
-    pub fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
+    pub(crate) fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
         self.source_file_mut().next_line();
         let offset = self.offset;
         for &b in eol.as_bytes() {
@@ -248,7 +248,7 @@ impl Processor {
     }
 
     /// Writes a byte of template text, unless it is in a skipped branch.
-    pub fn process_byte(&mut self, b: u8) -> Result<(), Error> {
+    pub(crate) fn process_byte(&mut self, b: u8) -> Result<(), Error> {
         if !self.conditionals.is_active() {
             return Ok(());
         }
@@ -398,7 +398,7 @@ impl Processor {
     }
 
     /// `{{ref}}`: writes an `x y R` reference.
-    pub fn process_ref_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
+    fn process_ref_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
         let (obj_num, gen_num) = self.ensure_object(handle);
         Ok(write!(self, "{} {} R", obj_num, gen_num)?)
     }
@@ -525,7 +525,7 @@ impl Processor {
 
     /// Processes a parsed tag. In a skipped branch only `{{if}}`, `{{else}}` and `{{endif}}` are
     /// processed, to keep the nesting.
-    pub fn process_directive(&mut self, directive: &Directive) -> Result<(), Error> {
+    pub(crate) fn process_directive(&mut self, directive: &Directive) -> Result<(), Error> {
         match directive {
             Directive::If { name, value } => self.process_if_directive(name, value.as_deref())?,
             Directive::Else => self.process_else_directive()?,
@@ -554,7 +554,7 @@ impl Processor {
     }
 
     /// Processes the file being processed to its end.
-    pub fn process(&mut self) -> Result<(), Error> {
+    fn process(&mut self) -> Result<(), Error> {
         loop {
             self.state = self.state.advance(self)?;
             if self.state == State::Finished {
