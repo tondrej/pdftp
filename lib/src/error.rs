@@ -97,7 +97,7 @@ pub enum Error {
 /// The position for an error: the opening `{{` of the tag being processed, otherwise the current
 /// position.
 fn location(processor: &Processor) -> SourceFile {
-    let mut source_file = processor.source_file.clone();
+    let mut source_file = processor.source_file().clone();
     if processor.state == State::Directive {
         (source_file.line, source_file.column) = processor.state_position;
     }

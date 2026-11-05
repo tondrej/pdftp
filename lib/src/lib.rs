@@ -473,6 +473,16 @@ mod tests {
             error.ends_with("pos_part.in:2:2: Invalid directive: \"bogus\""),
             "{error}"
         );
+        // the position in the including file continues after the include
+        fs::write(dir.join("pos_part_ok.in"), "x\ny\n").unwrap();
+        let template = "a\n{{include pos_part_ok.in}}\nb {{bogus}}";
+        let after = try_run("pos_after_include", template, &[])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            after.ends_with("pos_after_include.in:3:3: Invalid directive: \"bogus\""),
+            "{after}"
+        );
     }
 
     #[test]

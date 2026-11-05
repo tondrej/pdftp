@@ -38,8 +38,10 @@ pub struct Processor {
     conditionals: Vec<Conditional>,
     /// Whether output is currently written, i.e. every open `{{if}}` is in its taken branch.
     conditionals_result: bool,
-    /// The files being processed, the template first, to detect recursive includes.
-    includes: Vec<PathBuf>,
+    /// The files being processed, the template first and the innermost include last.
+    frames: Vec<Frame>,
+    /// The template.
+    input: SourceFile,
     /// The variables given to [`Processor::new`], restored at the start of each pass.
     initial_variables: HashMap<String, String>,
     /// The line break, if the last bytes written were one.
@@ -47,8 +49,6 @@ pub struct Processor {
     pass: Pass,
     /// The object of the last `{{object}}` tag.
     object: Option<(ObjNum, GenNum)>,
-    /// One reader per file being processed, the innermost include last.
-    readers: Vec<ByteReader<File>>,
     sections: Sections,
     /// The output offset where the data of the current object's stream starts.
     stream_offset: Option<usize>,
@@ -61,8 +61,6 @@ pub struct Processor {
     writer: Option<BufWriter<File>>,
     /// The number of bytes written so far in this pass.
     pub(crate) offset: usize,
-    /// The file being processed and the position in it.
-    pub(crate) source_file: SourceFile,
     pub(crate) state: State,
     /// The text of the tag being read, between `{{` and `}}`.
     pub(crate) state_data: Vec<u8>,
@@ -70,6 +68,22 @@ pub struct Processor {
     pub(crate) state_offset: usize,
     /// The line and column of the opening `{{` of the tag being read.
     pub(crate) state_position: (usize, usize),
+}
+
+/// A file being processed.
+struct Frame {
+    reader: ByteReader<File>,
+    /// The position in the file.
+    source_file: SourceFile,
+}
+
+impl Frame {
+    fn open(source_file: SourceFile) -> io::Result<Self> {
+        Ok(Self {
+            reader: ByteReader::new(File::open(&source_file.path)?),
+            source_file,
+        })
+    }
 }
 
 /// Output of the processor: counted in the first pass, written in the second.
@@ -131,7 +145,6 @@ impl Processor {
             None => HashMap::new(),
         };
         Ok(Self {
-            readers: vec![],
             sections: Sections::new(),
             stream_offset: None,
             unwritten_streamlens: 0,
@@ -140,7 +153,7 @@ impl Processor {
             pass: Pass::First,
             conditionals: vec![],
             conditionals_result: true,
-            includes: vec![],
+            frames: vec![],
             object: None,
             aliases: HashMap::new(),
             initial_variables: variables.clone(),
@@ -149,7 +162,7 @@ impl Processor {
             state_offset: 0,
             state_position: (1, 1),
             state_data: Vec::with_capacity(255),
-            source_file,
+            input: source_file,
             offset: 0,
             last_eol: None,
         })
@@ -157,7 +170,18 @@ impl Processor {
 
     /// The reader of the file being processed.
     pub fn mut_reader(&mut self) -> &mut ByteReader<File> {
-        self.readers.last_mut().unwrap()
+        &mut self.frames.last_mut().unwrap().reader
+    }
+
+    /// The file being processed and the position in it, the template before processing.
+    pub(crate) fn source_file(&self) -> &SourceFile {
+        self.frames
+            .last()
+            .map_or(&self.input, |frame| &frame.source_file)
+    }
+
+    pub(crate) fn source_file_mut(&mut self) -> &mut SourceFile {
+        &mut self.frames.last_mut().unwrap().source_file
     }
 
     /// The next byte of the file being processed, without consuming it.
@@ -176,7 +200,7 @@ impl Processor {
         let b = self.mut_reader().next_byte()?;
         // UTF-8 continuation bytes don't start a new column
         if b.is_some_and(|b| b != b'\n' && b != b'\r' && b & 0xc0 != 0x80) {
-            self.source_file.next_column();
+            self.source_file_mut().next_column();
         }
         Ok(b)
     }
@@ -204,7 +228,7 @@ impl Processor {
     /// Writes a line break from the template, unless it is in a skipped branch, and advances
     /// to the next line.
     pub fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
-        self.source_file.next_line();
+        self.source_file_mut().next_line();
         let offset = self.offset;
         for &b in eol.as_bytes() {
             self.process_byte(b)?;
@@ -318,51 +342,25 @@ impl Processor {
         Ok(())
     }
 
-    fn save_context(&mut self) -> Result<(SourceFile, State, Vec<u8>), Error> {
-        let save_source_file = self.source_file.clone();
-        let save_state = self.state;
-        let save_state_data = self.state_data.clone();
-
-        Ok((save_source_file, save_state, save_state_data))
-    }
-
-    fn init_context<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
-        let source_file = SourceFile::new(self.source_file.resolve_path(path)?)?;
-        if self.includes.contains(&source_file.path) {
+    fn process_include_directive<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
+        let source_file = SourceFile::new(self.source_file().resolve_path(path)?)?;
+        if self
+            .frames
+            .iter()
+            .any(|frame| frame.source_file.path == source_file.path)
+        {
             return Err(Error::invalid_directive(self));
         }
-        self.includes.push(source_file.path.clone());
-        self.source_file = source_file;
+        self.frames.push(Frame::open(source_file)?);
         self.state = State::Normal;
         self.state_data.clear();
-        self.readers
-            .push(ByteReader::new(File::open(&self.source_file.path)?));
-        Ok(())
-    }
-
-    fn restore_context(
-        &mut self,
-        save_source_file: SourceFile,
-        save_state: State,
-        save_state_data: Vec<u8>,
-    ) {
-        self.state_data = save_state_data;
-        self.state = save_state;
-        self.source_file = save_source_file;
-        self.includes.pop();
-        self.readers.pop();
-    }
-
-    fn process_include_directive<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
-        let (save_source_file, save_state, save_state_data) = self.save_context()?;
-        self.init_context(path)?;
         self.process()?;
-        self.restore_context(save_source_file, save_state, save_state_data);
+        self.frames.pop();
         Ok(())
     }
 
     fn process_includeraw_directive<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
-        let path = self.source_file.resolve_path(path)?;
+        let path = self.source_file().resolve_path(path)?;
         let mut file = File::open(path)?;
         match self.pass {
             Pass::First => self.offset += file.metadata()?.len() as usize,
@@ -621,13 +619,10 @@ impl Processor {
     }
 
     fn reset(&mut self, mode: Pass) -> Result<(), Error> {
-        self.readers = vec![ByteReader::new(File::open(&self.source_file.path)?)];
-        self.includes = vec![self.source_file.path.clone()];
+        self.frames = vec![Frame::open(self.input.clone())?];
         self.pass = mode;
         self.state = State::Normal;
         self.state_data.clear();
-        self.source_file.line = 1;
-        self.source_file.column = 1;
         self.offset = 0;
         self.variables = self.initial_variables.clone();
         self.conditionals.clear();
