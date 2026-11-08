@@ -3,6 +3,7 @@
 use crate::obj::{Obj, ObjId};
 use crate::{GenNum, ObjNum};
 use std::collections::HashMap;
+use std::iter;
 use thiserror::Error;
 
 /// Why the open section can't be written as an xref table.
@@ -28,35 +29,33 @@ pub enum XrefError {
 }
 
 /// Objects declared or first referenced in each xref section, and the offsets of the xref
-/// tables closing them. The last section is still open.
+/// tables closing them.
+#[derive(Default)]
 pub struct Sections {
-    sections: Vec<HashMap<ObjId, Obj>>,
+    /// The sections closed by an xref table.
+    closed: Vec<HashMap<ObjId, Obj>>,
+    /// The section not closed yet.
+    open: HashMap<ObjId, Obj>,
     xref_offsets: Vec<usize>,
     // stream lengths of each section, measured in the previous pass
     measured: Vec<HashMap<ObjId, usize>>,
 }
 
-impl Default for Sections {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Sections {
     /// One empty, open section.
     pub fn new() -> Self {
-        Self {
-            sections: vec![HashMap::new()],
-            xref_offsets: vec![],
-            measured: vec![],
-        }
+        Self::default()
+    }
+
+    /// The sections, the open one last.
+    fn sections(&self) -> impl DoubleEndedIterator<Item = &HashMap<ObjId, Obj>> {
+        self.closed.iter().chain(iter::once(&self.open))
     }
 
     /// Starts the sections over for the next pass, keeping the stream lengths measured so far.
     pub fn restart(&mut self) {
         self.measured = self
-            .sections
-            .iter()
+            .sections()
             .map(|section| {
                 section
                     .iter()
@@ -64,30 +63,28 @@ impl Sections {
                     .collect()
             })
             .collect();
-        self.sections = vec![HashMap::new()];
+        self.closed.clear();
+        self.open.clear();
         self.xref_offsets.clear();
     }
 
     /// Every object in every section, including all declarations of a redeclared object.
     pub fn all(&self) -> impl Iterator<Item = &Obj> {
-        self.sections.iter().flat_map(|section| section.values())
+        self.sections().flat_map(|section| section.values())
     }
 
     /// The most recent entry of `id`, declared or only referenced.
     pub fn find(&self, id: ObjId) -> Option<&Obj> {
-        self.sections
-            .iter()
-            .rev()
-            .find_map(|section| section.get(&id))
+        self.sections().rev().find_map(|section| section.get(&id))
     }
 
     /// The open section.
     pub fn current(&self) -> &HashMap<ObjId, Obj> {
-        self.sections.last().unwrap()
+        &self.open
     }
 
     pub fn current_mut(&mut self) -> &mut HashMap<ObjId, Obj> {
-        self.sections.last_mut().unwrap()
+        &mut self.open
     }
 
     /// The index of the open section, which is also the number of xref tables so far.
@@ -112,8 +109,7 @@ impl Sections {
 
     /// The offset of the most recent declaration of `id`.
     pub fn declared_offset(&self, id: ObjId) -> Option<usize> {
-        self.sections
-            .iter()
+        self.sections()
             .rev()
             .filter_map(|section| section.get(&id))
             .find_map(|obj| obj.offset)
@@ -121,8 +117,7 @@ impl Sections {
 
     /// Whether `id` was declared or referenced by an alias in any section.
     pub fn is_aliased(&self, id: ObjId) -> bool {
-        self.sections
-            .iter()
+        self.sections()
             .any(|section| section.get(&id).is_some_and(|obj| obj.alias.is_some()))
     }
 
@@ -185,7 +180,7 @@ impl Sections {
     /// Closes the open section with the xref table at `xref_offset` and opens the next one.
     pub fn close(&mut self, xref_offset: usize) {
         self.xref_offsets.push(xref_offset);
-        self.sections.push(HashMap::new());
+        self.closed.push(std::mem::take(&mut self.open));
     }
 }
 

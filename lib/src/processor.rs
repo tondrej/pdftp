@@ -162,7 +162,11 @@ impl Processor {
 
     /// The reader of the file being processed.
     fn mut_reader(&mut self) -> &mut ByteReader<File> {
-        &mut self.frames.last_mut().unwrap().reader
+        &mut self
+            .frames
+            .last_mut()
+            .expect("a file is being processed")
+            .reader
     }
 
     /// The file being processed and the position in it, the template before processing.
@@ -173,7 +177,11 @@ impl Processor {
     }
 
     pub(crate) fn source_file_mut(&mut self) -> &mut SourceFile {
-        &mut self.frames.last_mut().unwrap().source_file
+        &mut self
+            .frames
+            .last_mut()
+            .expect("a file is being processed")
+            .source_file
     }
 
     /// The next byte of the file being processed, without consuming it.
