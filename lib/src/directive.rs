@@ -1,10 +1,10 @@
 //! Parsing tags, the text between `{{` and `}}`.
 
 use crate::obj_handle::ObjHandle;
+use crate::parse_error::ParseError;
 use crate::version::Version;
 use std::path::PathBuf;
 use std::str::FromStr;
-use thiserror::Error;
 
 #[derive(Clone, Debug)]
 /// A parsed tag.
@@ -73,16 +73,9 @@ pub const UNDEF: &str = "undef";
 pub const VAR: &str = "var";
 pub const XREF: &str = "xref";
 
-#[derive(Error, Debug)]
-/// The tag can't be parsed.
-pub enum Error {
-    #[error("Parsing error")]
-    ParsingError,
-}
-
 /// Splits a tag into words separated by whitespace. A word starting with `"` runs to the
 /// closing quote and may contain whitespace; inside it, `\x` stands for `x`.
-fn split_words(s: &str) -> Result<Vec<String>, Error> {
+fn split_words(s: &str) -> Result<Vec<String>, ParseError> {
     let mut words = vec![];
     let mut chars = s.chars().peekable();
     loop {
@@ -93,20 +86,20 @@ fn split_words(s: &str) -> Result<Vec<String>, Error> {
                 loop {
                     match chars.next() {
                         Some('"') => break,
-                        Some('\\') => word.push(chars.next().ok_or(Error::ParsingError)?),
+                        Some('\\') => word.push(chars.next().ok_or(ParseError)?),
                         Some(c) => word.push(c),
-                        None => return Err(Error::ParsingError),
+                        None => return Err(ParseError),
                     }
                 }
                 if chars.peek().is_some_and(|c| !c.is_whitespace()) {
-                    return Err(Error::ParsingError);
+                    return Err(ParseError);
                 }
             }
             Some(c) => {
                 word.push(c);
                 while let Some(c) = chars.next_if(|c| !c.is_whitespace()) {
                     if c == '"' {
-                        return Err(Error::ParsingError);
+                        return Err(ParseError);
                     }
                     word.push(c);
                 }
@@ -118,12 +111,11 @@ fn split_words(s: &str) -> Result<Vec<String>, Error> {
 }
 
 impl FromStr for Directive {
-    type Err = Error;
+    type Err = ParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let words = split_words(s)?;
         let words = words.iter().map(String::as_str).collect::<Vec<_>>();
-        let handle = |words: &[&str]| ObjHandle::from_words(words).map_err(|_| Error::ParsingError);
         Ok(match words.as_slice() {
             [DEF, name] => Directive::Def {
                 name: name.to_string(),
@@ -140,7 +132,7 @@ impl FromStr for Directive {
                 version: Version::default(),
             },
             [HEADER, version] => Directive::Header {
-                version: version.parse().map_err(|_| Error::ParsingError)?,
+                version: version.parse()?,
             },
             [IF, name] => Directive::If {
                 name: name.to_string(),
@@ -157,15 +149,15 @@ impl FromStr for Directive {
                 path: PathBuf::from(path),
             },
             [OBJECT, words @ ..] => Directive::Object {
-                handle: handle(words)?,
+                handle: ObjHandle::from_words(words)?,
             },
             [PREVXREF] => Directive::PrevXRef,
             [REF, words @ ..] => Directive::Reference {
-                handle: handle(words)?,
+                handle: ObjHandle::from_words(words)?,
             },
             [STARTXREF] => Directive::StartXRef,
             [STARTXREFOBJ, words @ ..] => Directive::StartXRefObj {
-                handle: handle(words)?,
+                handle: ObjHandle::from_words(words)?,
             },
             [STREAM] => Directive::Stream,
             [STREAMLEN] => Directive::StreamLen,
@@ -178,7 +170,7 @@ impl FromStr for Directive {
                 name: name.to_string(),
             },
             [XREF] => Directive::XRef,
-            _ => return Err(Error::ParsingError),
+            _ => return Err(ParseError),
         })
     }
 }

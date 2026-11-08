@@ -2,9 +2,9 @@
 
 use crate::alias::Alias;
 use crate::obj::ObjId;
+use crate::parse_error::ParseError;
 use crate::{GenNum, ObjNum};
 use std::str::FromStr;
-use thiserror::Error;
 
 #[derive(Debug, Clone)]
 /// How a tag refers to an object.
@@ -16,21 +16,12 @@ pub enum ObjHandle {
     Id(ObjId),
 }
 
-#[derive(Error, Debug)]
-/// The text is neither a valid alias nor a valid object and generation number.
-pub enum Error {
-    #[error("Parsing error")]
-    ParsingError,
-}
-
 impl ObjHandle {
     /// Parses the words of a handle: one word is an alias, two are an object and generation
     /// number.
-    pub fn from_words(words: &[&str]) -> Result<Self, Error> {
+    pub fn from_words(words: &[&str]) -> Result<Self, ParseError> {
         match words {
-            [alias] => Ok(ObjHandle::Alias(
-                alias.parse().map_err(|_| Error::ParsingError)?,
-            )),
+            [alias] => Ok(ObjHandle::Alias(alias.parse()?)),
             [obj_num, gen_num]
                 if let Ok(obj_num) = obj_num.parse::<ObjNum>()
                     && let Ok(gen_num) = gen_num.parse::<GenNum>()
@@ -39,13 +30,13 @@ impl ObjHandle {
             {
                 Ok(ObjHandle::Id(ObjId::new(obj_num, gen_num)))
             }
-            _ => Err(Error::ParsingError),
+            _ => Err(ParseError),
         }
     }
 }
 
 impl FromStr for ObjHandle {
-    type Err = Error;
+    type Err = ParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Self::from_words(&s.split_whitespace().collect::<Vec<_>>())

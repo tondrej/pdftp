@@ -1,21 +1,14 @@
 //! Object aliases, e.g. `catalog` in `{{object catalog}}`.
 
+use crate::parse_error::ParseError;
 use std::borrow::Borrow;
 use std::fmt::{Debug, Display, Formatter};
 use std::str::FromStr;
-use thiserror::Error;
 
 /// A name for an object, numbered automatically when first used: an ASCII letter followed by
 /// ASCII letters, digits, `_` or `-`.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Alias(String);
-
-#[derive(Error, Debug)]
-/// The string isn't a valid alias.
-pub enum Error {
-    #[error("Parsing error")]
-    ParsingError,
-}
 
 impl Alias {
     pub fn as_str(&self) -> &str {
@@ -24,7 +17,7 @@ impl Alias {
 }
 
 impl FromStr for Alias {
-    type Err = Error;
+    type Err = ParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let mut chars = s.chars();
@@ -35,7 +28,7 @@ impl FromStr for Alias {
             {
                 Ok(Alias(s.to_string()))
             }
-            _ => Err(Error::ParsingError),
+            _ => Err(ParseError),
         }
     }
 }

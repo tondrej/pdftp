@@ -1,20 +1,13 @@
 //! PDF versions, as in `{{header 1.7}}`.
 
+use crate::parse_error::ParseError;
 use std::str::FromStr;
-use thiserror::Error;
 
 #[derive(Debug, Clone)]
 /// A PDF version, `major.minor`.
 pub struct Version {
     pub major: u8,
     pub minor: u8,
-}
-
-#[derive(Error, Debug)]
-/// The text isn't `major.minor` with numbers from 0 to 255.
-pub enum Error {
-    #[error("Parsing error")]
-    ParsingError,
 }
 
 /// Version 1.7.
@@ -25,13 +18,13 @@ impl Default for Version {
 }
 
 impl FromStr for Version {
-    type Err = Error;
+    type Err = ParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let (major, minor) = s.split_once('.').ok_or(Error::ParsingError)?;
+        let (major, minor) = s.split_once('.').ok_or(ParseError)?;
         Ok(Version {
-            major: major.parse().map_err(|_| Error::ParsingError)?,
-            minor: minor.parse().map_err(|_| Error::ParsingError)?,
+            major: major.parse()?,
+            minor: minor.parse()?,
         })
     }
 }

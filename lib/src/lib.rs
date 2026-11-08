@@ -22,6 +22,7 @@ mod directive;
 pub mod error;
 mod obj;
 mod obj_handle;
+mod parse_error;
 pub mod processor;
 mod sections;
 mod source_file;
