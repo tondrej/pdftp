@@ -12,6 +12,9 @@ pub struct Args {
     /// A variable for {{var}} and {{if}}; can be given more than once
     #[arg(short, long, value_name = "KEY=VALUE", value_parser = parse_key_val)]
     pub variable: Vec<(String, String)>,
+    /// Print the objects of the written PDF to stdout
+    #[arg(short, long)]
+    pub list: bool,
 }
 
 /// Parses a `KEY=VALUE` pair, splitting at the first `=`.

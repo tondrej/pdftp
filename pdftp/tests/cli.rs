@@ -30,8 +30,31 @@ fn writes_new_output() {
     let pdf = fs::read(&output).unwrap();
     assert!(pdf.starts_with(b"%PDF-1.7\n"));
     assert!(pdf.windows(4).any(|w| w == b"Test"));
-    // the objects are listed on stderr
-    assert!(String::from_utf8_lossy(&result.stderr).contains("alias: Some(\"catalog\")"));
+    // nothing is printed without --list
+    assert_eq!(String::from_utf8_lossy(&result.stdout), "");
+    assert_eq!(String::from_utf8_lossy(&result.stderr), "");
+}
+
+#[test]
+fn lists_objects() {
+    let output = test_dir("lists_objects").join("example01.pdf");
+    let result = pdftp()
+        .args(["-i", "../data/example01/example01.in", "-o"])
+        .arg(&output)
+        .args(["-v", "description=Test", "--list"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout),
+        "1 0    offset 15      catalog\n\
+         2 0    offset 78      pages\n\
+         3 0    offset 159     page1\n\
+         4 0    offset 271     font1\n\
+         5 0    offset 343     font2\n\
+         6 0    offset 413     page1_contents stream 34\n"
+    );
+    assert_eq!(String::from_utf8_lossy(&result.stderr), "");
 }
 
 #[test]
