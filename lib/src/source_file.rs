@@ -52,22 +52,15 @@ impl SourceFile {
     /// The start of the file at `path`, which must exist.
     pub fn new<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
         Ok(SourceFile {
-            path: PathBuf::from(path.as_ref()).canonicalize()?,
+            path: path.as_ref().canonicalize()?,
             position: Position::START,
         })
     }
 
-    /// Resolves `path` relative to the directory of this file, as `{{include}}` paths are.
-    pub fn resolve_path<P: AsRef<Path>>(&self, path: P) -> Result<PathBuf, Error> {
-        if path.as_ref().is_absolute() {
-            return Ok(PathBuf::from(path.as_ref()));
-        }
-
-        // relative to current filename's directory
-        let mut result = self.path.clone();
-        result.pop();
-        result.push(path);
-
-        Ok(result.canonicalize()?)
+    /// Resolves `path` relative to the directory of this file, as `{{include}}` paths are. An
+    /// absolute `path` is used as it is.
+    pub fn resolve_path(&self, path: &Path) -> Result<PathBuf, Error> {
+        let directory = self.path.parent().unwrap_or(Path::new(""));
+        Ok(directory.join(path).canonicalize()?)
     }
 }

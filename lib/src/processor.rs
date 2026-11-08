@@ -349,7 +349,7 @@ impl Processor {
         Ok(())
     }
 
-    fn process_include_directive<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
+    fn process_include_directive(&mut self, path: &Path) -> Result<(), Error> {
         let source_file = SourceFile::new(self.source_file().resolve_path(path)?)?;
         if self
             .frames
@@ -366,7 +366,7 @@ impl Processor {
         Ok(())
     }
 
-    fn process_includeraw_directive<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
+    fn process_includeraw_directive(&mut self, path: &Path) -> Result<(), Error> {
         let path = self.source_file().resolve_path(path)?;
         let mut file = File::open(path)?;
         match self.output.pass() {
@@ -583,9 +583,7 @@ impl Processor {
     /// everything succeeded, so on an error the existing output is left as it was. Running it
     /// again on the same template gives the same output.
     pub fn execute(&mut self) -> Result<(), Error> {
-        let mut temp_path = self.output_path.clone().into_os_string();
-        temp_path.push(".tmp");
-        let temp_path = PathBuf::from(temp_path);
+        let temp_path = self.output_path.with_added_extension("tmp");
         let result = self.write_output(&temp_path);
         if self.output.file.take().is_some() {
             let _ = fs::remove_file(&temp_path);
