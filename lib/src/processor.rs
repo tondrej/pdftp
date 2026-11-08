@@ -161,7 +161,7 @@ impl Processor {
     }
 
     /// The reader of the file being processed.
-    fn mut_reader(&mut self) -> &mut ByteReader<File> {
+    fn reader_mut(&mut self) -> &mut ByteReader<File> {
         &mut self
             .frames
             .last_mut()
@@ -186,7 +186,7 @@ impl Processor {
 
     /// The next byte of the file being processed, without consuming it.
     pub(crate) fn peek_byte(&mut self) -> Result<Option<u8>, Error> {
-        Ok(self.mut_reader().peek_byte()?)
+        Ok(self.reader_mut().peek_byte()?)
     }
 
     /// Whether the next byte is one of `bytes`, without consuming it.
@@ -197,7 +197,7 @@ impl Processor {
     /// Consumes the next byte, advancing the column. A UTF-8 character counts as one column;
     /// line breaks are counted by [`Processor::next_line`].
     pub(crate) fn next_byte(&mut self) -> Result<Option<u8>, Error> {
-        let b = self.mut_reader().next_byte()?;
+        let b = self.reader_mut().next_byte()?;
         // UTF-8 continuation bytes don't start a new column
         if b.is_some_and(|b| b != b'\n' && b != b'\r' && b & 0xc0 != 0x80) {
             self.source_file_mut().position.next_column();
