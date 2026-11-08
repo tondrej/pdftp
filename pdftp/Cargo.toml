@@ -1,8 +1,11 @@
 [package]
 name = "pdftp"
 version = "0.1.0"
-edition = "2024"
-rust-version = "1.99"
+description = "Command line tool expanding hand-written PDF templates into PDF files"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 pdftp_lib = { path = "../lib" }

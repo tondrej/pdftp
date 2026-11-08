@@ -1,8 +1,11 @@
 [package]
 name = "pdftp_lib"
 version = "0.1.0"
-edition = "2024"
-rust-version = "1.99"
+description = "Expands hand-written PDF templates into PDF files, filling in byte offsets, xref tables and stream lengths"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 thiserror = "2.0.18"
