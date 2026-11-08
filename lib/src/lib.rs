@@ -31,8 +31,8 @@ mod version;
 
 /// A PDF object number.
 type ObjNum = usize;
-/// A PDF generation number, at most 65535.
-type GenNum = usize;
+/// A PDF generation number.
+type GenNum = u16;
 
 /// A line break in a template.
 #[derive(Debug, Copy, Clone)]

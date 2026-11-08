@@ -194,7 +194,7 @@ mod tests {
     use super::{Sections, XrefError};
     use crate::obj::{Obj, ObjId};
 
-    fn obj(obj_num: usize, gen_num: usize, offset: Option<usize>, alias: Option<&str>) -> Obj {
+    fn obj(obj_num: usize, gen_num: u16, offset: Option<usize>, alias: Option<&str>) -> Obj {
         Obj {
             id: ObjId::new(obj_num, gen_num),
             offset,
@@ -207,7 +207,7 @@ mod tests {
         sections.current_mut().insert(obj.id, obj);
     }
 
-    fn entries(sections: &Sections) -> Vec<(usize, usize, Option<usize>)> {
+    fn entries(sections: &Sections) -> Vec<(usize, u16, Option<usize>)> {
         match sections.xref_entries() {
             Ok(entries) => entries
                 .iter()

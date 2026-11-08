@@ -25,8 +25,7 @@ impl ObjHandle {
             [obj_num, gen_num]
                 if let Ok(obj_num) = obj_num.parse::<ObjNum>()
                     && let Ok(gen_num) = gen_num.parse::<GenNum>()
-                    && obj_num > 0
-                    && gen_num <= 65535 =>
+                    && obj_num > 0 =>
             {
                 Ok(ObjHandle::Id(ObjId::new(obj_num, gen_num)))
             }
