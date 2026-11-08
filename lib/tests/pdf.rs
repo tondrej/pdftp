@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{check_pdf, find, try_run_bytes, try_run_bytes_file};
+use common::{check_pdf, find, test_dir, try_run_bytes, try_run_bytes_file};
 use pdftp_lib::processor::Processor;
 
 #[test]
@@ -66,7 +66,7 @@ fn check_pdf_detects_errors() {
 fn it_works() {
     let mut processor = Processor::new(
         "../data/example01/example01.in",
-        "../data/example01/test_output.pdf",
+        test_dir().join("it_works.pdf"),
         [
             ("cat_ver".to_string(), "1.7".to_string()),
             ("description".to_string(), "Test".to_string()),
