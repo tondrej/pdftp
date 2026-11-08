@@ -1,5 +1,6 @@
 //! Expanding a template into a PDF file.
 
+use crate::Eol;
 use crate::alias::Alias;
 use crate::byte_reader::ByteReader;
 use crate::conditional::Conditionals;
@@ -11,7 +12,6 @@ use crate::sections::{Sections, XrefError};
 use crate::source_file::{Position, SourceFile};
 use crate::state::State;
 use crate::version::Version;
-use crate::Eol;
 use std::collections::HashMap;
 use std::fs;
 use std::fs::File;
@@ -41,18 +41,12 @@ pub struct Processor {
     input: SourceFile,
     /// The variables given to [`Processor::new`], restored at the start of each pass.
     initial_variables: HashMap<String, String>,
-    /// The line break, if the last bytes written were one.
-    last_eol: Option<Eol>,
-    pass: Pass,
     /// The object of the last `{{object}}` tag.
     object: Option<CurrentObject>,
     sections: Sections,
     output_path: PathBuf,
     variables: HashMap<String, String>,
-    /// The temporary output file, open during the second pass.
-    writer: Option<BufWriter<File>>,
-    /// The number of bytes written so far in this pass.
-    pub(crate) offset: usize,
+    output: Output,
     pub(crate) state: State,
     /// The text of the directive being read, between `{{` and `}}`.
     pub(crate) directive_text: Vec<u8>,
@@ -85,35 +79,44 @@ impl Frame {
     }
 }
 
-/// Output of the processor: counted in the first pass, written in the second.
-impl Write for Processor {
+/// The output: counted while measuring, written to the file in the writing pass.
+#[derive(Default)]
+struct Output {
+    /// The temporary output file, `None` while measuring.
+    file: Option<BufWriter<File>>,
+    /// The number of bytes written so far in this pass.
+    offset: usize,
+    /// The line break, if the last bytes written were one.
+    last_eol: Option<Eol>,
+}
+
+impl Output {
+    fn pass(&self) -> Pass {
+        if self.file.is_some() {
+            Pass::Second
+        } else {
+            Pass::First
+        }
+    }
+}
+
+impl Write for Output {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if !buf.is_empty() {
+        let written = match &mut self.file {
+            Some(file) => file.write(buf)?,
+            None => buf.len(),
+        };
+        if written > 0 {
             self.last_eol = None;
         }
-        match self.pass {
-            Pass::First => {
-                self.offset += buf.len();
-                Ok(buf.len())
-            }
-            Pass::Second => match self.writer.as_mut() {
-                Some(writer) => {
-                    let result = writer.write(buf)?;
-                    self.offset += result;
-                    Ok(result)
-                }
-                None => Err(io::Error::other("Output file not open")),
-            },
-        }
+        self.offset += written;
+        Ok(written)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        match self.pass {
-            Pass::First => Ok(()),
-            Pass::Second => match self.writer.as_mut() {
-                Some(writer) => writer.flush(),
-                None => Ok(()),
-            },
+        match &mut self.file {
+            Some(file) => file.flush(),
+            None => Ok(()),
         }
     }
 }
@@ -143,8 +146,7 @@ impl Processor {
         Ok(Self {
             sections: Sections::new(),
             output_path: output_path.as_ref().to_path_buf(),
-            writer: None,
-            pass: Pass::First,
+            output: Output::default(),
             conditionals: Conditionals::default(),
             frames: vec![],
             object: None,
@@ -155,8 +157,6 @@ impl Processor {
             directive_text: vec![],
             directive_position: Position::START,
             input: source_file,
-            offset: 0,
-            last_eol: None,
         })
     }
 
@@ -221,22 +221,22 @@ impl Processor {
     /// to the next line.
     pub(crate) fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
         self.source_file_mut().position.next_line();
-        let offset = self.offset;
+        let offset = self.output.offset;
         for &b in eol.as_bytes() {
             self.process_byte(b)?;
         }
-        if self.offset != offset {
-            self.last_eol = Some(eol);
+        if self.output.offset != offset {
+            self.output.last_eol = Some(eol);
         }
         Ok(())
     }
 
     fn write_xref_table(&mut self, objects: &[Obj]) -> Result<(), Error> {
-        self.write_all(b"xref")?;
+        self.output.write_all(b"xref")?;
         let sub_sections = objects.chunk_by(|a, b| b.id.obj_num == a.id.obj_num + 1);
         for sub_section in sub_sections {
             write!(
-                self,
+                self.output,
                 "\n{} {}",
                 sub_section[0].id.obj_num,
                 sub_section.len()
@@ -247,7 +247,7 @@ impl Processor {
                     Some(offset) => (offset, obj.id.gen_num, 'n'),
                     None => (0, 65535, 'f'),
                 };
-                write!(self, "\n{:010} {:05} {} ", offset, gen_num, kind)?;
+                write!(self.output, "\n{:010} {:05} {} ", offset, gen_num, kind)?;
             }
         }
         Ok(())
@@ -259,7 +259,7 @@ impl Processor {
             return Ok(());
         }
 
-        Ok(self.write_all(&[b])?)
+        Ok(self.output.write_all(&[b])?)
     }
 
     fn get_variable(&self, name: &str) -> Option<String> {
@@ -293,25 +293,25 @@ impl Processor {
     }
 
     fn process_endstream_directive(&mut self) -> Result<(), Error> {
-        let eol_size = self.last_eol.map_or(0, |eol| eol.as_bytes().len());
+        let eol_size = self.output.last_eol.map_or(0, |eol| eol.as_bytes().len());
         let Some(object) = self.object.as_mut() else {
             return Err(Error::invalid_directive(self));
         };
         if let Some(stream_offset) = object.stream_offset.take() {
-            let stream_len = (self.offset - stream_offset).saturating_sub(eol_size);
+            let stream_len = (self.output.offset - stream_offset).saturating_sub(eol_size);
             let unwritten = std::mem::take(&mut object.unwritten_streamlens);
             if let Some(obj) = self.sections.current_mut().get_mut(&object.id) {
                 obj.stream_len = Some(stream_len);
             }
             // the unwritten lengths will be written in the next pass
-            self.offset += stream_len.to_string().len() * unwritten;
+            self.output.offset += stream_len.to_string().len() * unwritten;
         }
-        Ok(self.write_all(ENDSTREAM.as_bytes())?)
+        Ok(self.output.write_all(ENDSTREAM.as_bytes())?)
     }
 
     fn process_header_directive(&mut self, version: &Version) -> Result<(), Error> {
-        writeln!(self, "%PDF-{}.{}", version.major, version.minor)?;
-        self.write_all(b"%\xa0\xf2\xa4\xf4")?;
+        writeln!(self.output, "%PDF-{}.{}", version.major, version.minor)?;
+        self.output.write_all(b"%\xa0\xf2\xa4\xf4")?;
         Ok(())
     }
 
@@ -345,13 +345,13 @@ impl Processor {
     fn process_includeraw_directive<P: AsRef<Path>>(&mut self, path: P) -> Result<(), Error> {
         let path = self.source_file().resolve_path(path)?;
         let mut file = File::open(path)?;
-        match self.pass {
-            Pass::First => self.offset += file.metadata()?.len() as usize,
+        match self.output.pass() {
+            Pass::First => self.output.offset += file.metadata()?.len() as usize,
             Pass::Second => {
-                io::copy(&mut file, self)?;
+                io::copy(&mut file, &mut self.output)?;
             }
         }
-        self.last_eol = None;
+        self.output.last_eol = None;
         Ok(())
     }
 
@@ -388,13 +388,13 @@ impl Processor {
         {
             return Err(Error::invalid_directive(self));
         }
-        let offset = self.offset;
+        let offset = self.output.offset;
         self.sections
             .current_mut()
             .entry(id)
             .or_insert_with(|| new_obj(id, handle))
             .offset = Some(offset);
-        write!(self, "{} obj", id)?;
+        write!(self.output, "{} obj", id)?;
         self.object = Some(CurrentObject {
             id,
             stream_offset: None,
@@ -406,13 +406,13 @@ impl Processor {
     /// `{{ref}}`: writes an `x y R` reference.
     fn process_ref_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
         let id = self.ensure_object(handle);
-        Ok(write!(self, "{} R", id)?)
+        Ok(write!(self.output, "{} R", id)?)
     }
 
     fn process_startxref_directive(&mut self) -> Result<(), Error> {
         match self.sections.xref_offset() {
             Some(xref_offset) if self.sections.current().is_empty() => {
-                Ok(write!(self, "startxref\n{}", xref_offset)?)
+                Ok(write!(self.output, "startxref\n{}", xref_offset)?)
             }
             _ => Err(Error::invalid_directive(self)),
         }
@@ -421,7 +421,7 @@ impl Processor {
     fn process_startxrefobj_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
         let id = self.ensure_object(handle);
         match self.sections.declared_offset(id) {
-            Some(offset) => Ok(write!(self, "startxref\n{}\n", offset)?),
+            Some(offset) => Ok(write!(self.output, "startxref\n{}\n", offset)?),
             None => Err(Error::handle_not_found(self, handle)),
         }
     }
@@ -430,15 +430,15 @@ impl Processor {
         if self.object.is_none() {
             return Err(Error::invalid_directive(self));
         }
-        self.write_all(STREAM.as_bytes())?;
+        self.output.write_all(STREAM.as_bytes())?;
         if self.peek_byte_is(b"\r\n")?
             && let Some(b) = self.next_byte()?
             && let Some(eol) = self.line_break(b)?
         {
             self.next_line(eol)?;
-            self.last_eol = None;
+            self.output.last_eol = None;
         }
-        let offset = self.offset;
+        let offset = self.output.offset;
         if let Some(object) = self.object.as_mut() {
             object.stream_offset = Some(offset);
         }
@@ -450,8 +450,8 @@ impl Processor {
             return Err(Error::invalid_directive(self));
         };
         let stream_len = self.sections.stream_len(id);
-        match (stream_len, self.pass) {
-            (Some(stream_len), _) => Ok(write!(self, "{}", stream_len)?),
+        match (stream_len, self.output.pass()) {
+            (Some(stream_len), _) => Ok(write!(self.output, "{}", stream_len)?),
             (None, Pass::First) => {
                 if let Some(object) = self.object.as_mut() {
                     object.unwritten_streamlens += 1;
@@ -467,16 +467,16 @@ impl Processor {
             return Err(Error::catalog_not_found(self));
         };
         let size = self.sections.max_obj_num() + 1;
-        write!(self, "trailer <</Root {} R /Size {}", catalog, size)?;
+        write!(self.output, "trailer <</Root {} R /Size {}", catalog, size)?;
         if let Some(offset) = self.sections.prev_xref_offset() {
-            write!(self, " /Prev {}", offset)?;
+            write!(self.output, " /Prev {}", offset)?;
         }
-        Ok(self.write_all(b">>")?)
+        Ok(self.output.write_all(b">>")?)
     }
 
     fn process_trailersize_directive(&mut self) -> Result<(), Error> {
         let size = self.sections.max_obj_num() + 1;
-        Ok(write!(self, "{}", size)?)
+        Ok(write!(self.output, "{}", size)?)
     }
 
     fn process_undef_directive(&mut self, name: &str) -> Result<(), Error> {
@@ -487,7 +487,7 @@ impl Processor {
     fn process_var_directive(&mut self, name: &str) -> Result<(), Error> {
         match self.get_variable(name) {
             Some(value) => {
-                self.write_all(value.as_bytes())?;
+                self.output.write_all(value.as_bytes())?;
                 Ok(())
             }
             None => Err(Error::variable_not_found(self, name)),
@@ -496,7 +496,7 @@ impl Processor {
 
     fn process_prevxref_directive(&mut self) -> Result<(), Error> {
         match self.sections.prev_xref_offset() {
-            Some(offset) => Ok(write!(self, "{}", offset)?),
+            Some(offset) => Ok(write!(self.output, "{}", offset)?),
             None => Err(Error::invalid_directive(self)),
         }
     }
@@ -519,7 +519,7 @@ impl Processor {
                 ));
             }
         };
-        let offset = self.offset;
+        let offset = self.output.offset;
         self.write_xref_table(&objects)?;
         self.sections.close(offset);
         Ok(())
@@ -576,25 +576,24 @@ impl Processor {
         temp_path.push(".tmp");
         let temp_path = PathBuf::from(temp_path);
         let result = self.write_output(&temp_path);
-        if self.writer.take().is_some() {
+        if self.output.file.take().is_some() {
             let _ = fs::remove_file(&temp_path);
         }
         result
     }
 
     fn write_output(&mut self, temp_path: &Path) -> Result<(), Error> {
-        self.reset(Pass::First)?;
+        self.reset(None)?;
         self.process()?;
         if !self.conditionals.is_empty() {
             return Err(Error::eof(self));
         }
 
-        self.writer = Some(BufWriter::new(File::create(temp_path)?));
-        self.reset(Pass::Second)?;
+        self.reset(Some(BufWriter::new(File::create(temp_path)?)))?;
         self.process()?;
-        self.flush()?;
+        self.output.flush()?;
 
-        self.writer = None;
+        self.output.file = None;
         if let Err(error) = fs::rename(temp_path, &self.output_path) {
             let _ = fs::remove_file(temp_path);
             return Err(error.into());
@@ -602,20 +601,22 @@ impl Processor {
         Ok(())
     }
 
-    fn reset(&mut self, mode: Pass) -> Result<(), Error> {
+    /// Starts a pass: the measuring pass without a file, the writing pass with one.
+    fn reset(&mut self, file: Option<BufWriter<File>>) -> Result<(), Error> {
+        self.output = Output {
+            file,
+            ..Output::default()
+        };
         self.frames = vec![Frame::open(self.input.clone())?];
-        self.pass = mode;
         self.state = State::Normal;
         self.directive_text.clear();
-        self.offset = 0;
         self.variables = self.initial_variables.clone();
         self.conditionals = Conditionals::default();
-        match mode {
+        match self.output.pass() {
             Pass::First => self.sections = Sections::new(),
             Pass::Second => self.sections.restart(),
         }
         self.object = None;
-        self.last_eol = None;
         Ok(())
     }
 

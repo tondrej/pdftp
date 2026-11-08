@@ -35,7 +35,7 @@ type GenNum = usize;
 
 /// A line break in a template.
 #[derive(Debug, Copy, Clone)]
-pub enum Eol {
+pub(crate) enum Eol {
     /// `\r`
     Cr,
     /// `\n`
@@ -46,7 +46,7 @@ pub enum Eol {
 
 impl Eol {
     /// The bytes of the line break.
-    pub fn as_bytes(self) -> &'static [u8] {
+    pub(crate) fn as_bytes(self) -> &'static [u8] {
         match self {
             Eol::Cr => b"\r",
             Eol::Lf => b"\n",

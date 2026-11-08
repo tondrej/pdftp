@@ -93,7 +93,7 @@ fn location(processor: &Processor) -> SourceFile {
 /// processed, otherwise the current position.
 impl Error {
     /// Creates [`Error::AliasNotFound`].
-    pub fn alias_not_found(processor: &Processor, alias: &str) -> Error {
+    pub(crate) fn alias_not_found(processor: &Processor, alias: &str) -> Error {
         Error::AliasNotFound {
             source_file: location(processor),
             alias: alias.to_string(),
@@ -101,14 +101,14 @@ impl Error {
     }
 
     /// Creates [`Error::CatalogNotFound`].
-    pub fn catalog_not_found(processor: &Processor) -> Error {
+    pub(crate) fn catalog_not_found(processor: &Processor) -> Error {
         Error::CatalogNotFound {
             source_file: location(processor),
         }
     }
 
     /// Creates [`Error::DuplicateObject`].
-    pub fn duplicate_object(
+    pub(crate) fn duplicate_object(
         processor: &Processor,
         obj_num: ObjNum,
         gen_num1: GenNum,
@@ -123,7 +123,7 @@ impl Error {
     }
 
     /// Creates [`Error::Eof`].
-    pub fn eof(processor: &Processor) -> Error {
+    pub(crate) fn eof(processor: &Processor) -> Error {
         Error::Eof {
             source_file: location(processor),
         }
@@ -131,7 +131,7 @@ impl Error {
 
     /// Creates [`Error::AliasNotFound`] or [`Error::ObjectNotFound`], depending on how the object
     /// is referred to.
-    pub fn handle_not_found(processor: &Processor, handle: &ObjHandle) -> Error {
+    pub(crate) fn handle_not_found(processor: &Processor, handle: &ObjHandle) -> Error {
         match handle {
             ObjHandle::Alias(alias) => Self::alias_not_found(processor, alias.as_str()),
             ObjHandle::Id(obj_id) => Self::object_not_found(processor, *obj_id),
@@ -139,7 +139,7 @@ impl Error {
     }
 
     /// Creates [`Error::InvalidDirective`] for the tag being processed.
-    pub fn invalid_directive(processor: &Processor) -> Error {
+    pub(crate) fn invalid_directive(processor: &Processor) -> Error {
         Error::InvalidDirective {
             source_file: location(processor),
             directive: String::from_utf8_lossy(&processor.directive_text).into_owned(),
@@ -147,7 +147,7 @@ impl Error {
     }
 
     /// Creates [`Error::ObjectNotFound`].
-    pub fn object_not_found(processor: &Processor, obj_id: ObjId) -> Error {
+    pub(crate) fn object_not_found(processor: &Processor, obj_id: ObjId) -> Error {
         Error::ObjectNotFound {
             source_file: location(processor),
             obj_id,
@@ -155,7 +155,7 @@ impl Error {
     }
 
     /// Creates [`Error::UndeclaredGeneration`].
-    pub fn undeclared_generation(
+    pub(crate) fn undeclared_generation(
         processor: &Processor,
         obj_num: ObjNum,
         gen_num1: GenNum,
@@ -170,7 +170,7 @@ impl Error {
     }
 
     /// Creates [`Error::VariableNotFound`].
-    pub fn variable_not_found(processor: &Processor, variable: &str) -> Error {
+    pub(crate) fn variable_not_found(processor: &Processor, variable: &str) -> Error {
         Error::VariableNotFound {
             source_file: location(processor),
             name: variable.to_string(),
