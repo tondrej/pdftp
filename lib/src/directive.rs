@@ -6,8 +6,8 @@ use crate::version::Version;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-#[derive(Clone, Debug)]
 /// A parsed tag.
+#[derive(Clone, Debug)]
 pub enum Directive {
     /// `{{def name [value]}}`
     Def { name: String, value: Option<String> },
@@ -117,59 +117,59 @@ impl FromStr for Directive {
         let words = split_words(s)?;
         let words = words.iter().map(String::as_str).collect::<Vec<_>>();
         Ok(match words.as_slice() {
-            [DEF, name] => Directive::Def {
+            [DEF, name] => Self::Def {
                 name: name.to_string(),
                 value: None,
             },
-            [DEF, name, value] => Directive::Def {
+            [DEF, name, value] => Self::Def {
                 name: name.to_string(),
                 value: Some(value.to_string()),
             },
-            [ELSE] => Directive::Else,
-            [ENDIF] => Directive::EndIf,
-            [ENDSTREAM] => Directive::EndStream,
-            [HEADER] => Directive::Header {
+            [ELSE] => Self::Else,
+            [ENDIF] => Self::EndIf,
+            [ENDSTREAM] => Self::EndStream,
+            [HEADER] => Self::Header {
                 version: Version::default(),
             },
-            [HEADER, version] => Directive::Header {
+            [HEADER, version] => Self::Header {
                 version: version.parse()?,
             },
-            [IF, name] => Directive::If {
+            [IF, name] => Self::If {
                 name: name.to_string(),
                 value: None,
             },
-            [IF, name, value] => Directive::If {
+            [IF, name, value] => Self::If {
                 name: name.to_string(),
                 value: Some(value.to_string()),
             },
-            [INCLUDE, path] => Directive::Include {
+            [INCLUDE, path] => Self::Include {
                 path: PathBuf::from(path),
             },
-            [INCLUDERAW, path] => Directive::IncludeRaw {
+            [INCLUDERAW, path] => Self::IncludeRaw {
                 path: PathBuf::from(path),
             },
-            [OBJECT, words @ ..] => Directive::Object {
+            [OBJECT, words @ ..] => Self::Object {
                 handle: ObjHandle::from_words(words)?,
             },
-            [PREVXREF] => Directive::PrevXRef,
-            [REF, words @ ..] => Directive::Reference {
+            [PREVXREF] => Self::PrevXRef,
+            [REF, words @ ..] => Self::Reference {
                 handle: ObjHandle::from_words(words)?,
             },
-            [STARTXREF] => Directive::StartXRef,
-            [STARTXREFOBJ, words @ ..] => Directive::StartXRefObj {
+            [STARTXREF] => Self::StartXRef,
+            [STARTXREFOBJ, words @ ..] => Self::StartXRefObj {
                 handle: ObjHandle::from_words(words)?,
             },
-            [STREAM] => Directive::Stream,
-            [STREAMLEN] => Directive::StreamLen,
-            [TRAILER] => Directive::Trailer,
-            [TRAILERSIZE] => Directive::TrailerSize,
-            [UNDEF, name] => Directive::Undef {
+            [STREAM] => Self::Stream,
+            [STREAMLEN] => Self::StreamLen,
+            [TRAILER] => Self::Trailer,
+            [TRAILERSIZE] => Self::TrailerSize,
+            [UNDEF, name] => Self::Undef {
                 name: name.to_string(),
             },
-            [VAR, name] => Directive::Var {
+            [VAR, name] => Self::Var {
                 name: name.to_string(),
             },
-            [XREF] => Directive::XRef,
+            [XREF] => Self::XRef,
             _ => return Err(ParseError),
         })
     }

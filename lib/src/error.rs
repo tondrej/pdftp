@@ -64,30 +64,30 @@ pub enum Error {
 /// processed, otherwise the current position.
 impl Error {
     /// Creates [`Error::AliasNotFound`].
-    pub(crate) fn alias_not_found(processor: &Processor, alias: &str) -> Error {
-        Error::AliasNotFound {
+    pub(crate) fn alias_not_found(processor: &Processor, alias: &str) -> Self {
+        Self::AliasNotFound {
             source_file: processor.location(),
             alias: alias.to_string(),
         }
     }
 
     /// Creates [`Error::CatalogNotFound`].
-    pub(crate) fn catalog_not_found(processor: &Processor) -> Error {
-        Error::CatalogNotFound {
+    pub(crate) fn catalog_not_found(processor: &Processor) -> Self {
+        Self::CatalogNotFound {
             source_file: processor.location(),
         }
     }
 
     /// Creates [`Error::Eof`].
-    pub(crate) fn eof(processor: &Processor) -> Error {
-        Error::Eof {
+    pub(crate) fn eof(processor: &Processor) -> Self {
+        Self::Eof {
             source_file: processor.location(),
         }
     }
 
     /// Creates [`Error::AliasNotFound`] or [`Error::ObjectNotFound`], depending on how the object
     /// is referred to.
-    pub(crate) fn handle_not_found(processor: &Processor, handle: &ObjHandle) -> Error {
+    pub(crate) fn handle_not_found(processor: &Processor, handle: &ObjHandle) -> Self {
         match handle {
             ObjHandle::Alias(alias) => Self::alias_not_found(processor, alias.as_str()),
             ObjHandle::Id(obj_id) => Self::object_not_found(processor, *obj_id),
@@ -95,32 +95,32 @@ impl Error {
     }
 
     /// Creates [`Error::InvalidDirective`] for the tag being processed.
-    pub(crate) fn invalid_directive(processor: &Processor) -> Error {
-        Error::InvalidDirective {
+    pub(crate) fn invalid_directive(processor: &Processor) -> Self {
+        Self::InvalidDirective {
             source_file: processor.location(),
             directive: processor.directive_text(),
         }
     }
 
     /// Creates [`Error::ObjectNotFound`].
-    pub(crate) fn object_not_found(processor: &Processor, obj_id: ObjId) -> Error {
-        Error::ObjectNotFound {
+    pub(crate) fn object_not_found(processor: &Processor, obj_id: ObjId) -> Self {
+        Self::ObjectNotFound {
             source_file: processor.location(),
             obj_id,
         }
     }
 
     /// Creates [`Error::Xref`].
-    pub(crate) fn xref(processor: &Processor, error: XrefError) -> Error {
-        Error::Xref {
+    pub(crate) fn xref(processor: &Processor, error: XrefError) -> Self {
+        Self::Xref {
             source_file: processor.location(),
             error,
         }
     }
 
     /// Creates [`Error::VariableNotFound`].
-    pub(crate) fn variable_not_found(processor: &Processor, variable: &str) -> Error {
-        Error::VariableNotFound {
+    pub(crate) fn variable_not_found(processor: &Processor, variable: &str) -> Self {
+        Self::VariableNotFound {
             source_file: processor.location(),
             name: variable.to_string(),
         }

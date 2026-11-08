@@ -48,9 +48,9 @@ impl Eol {
     /// The bytes of the line break.
     pub(crate) fn as_bytes(self) -> &'static [u8] {
         match self {
-            Eol::Cr => b"\r",
-            Eol::Lf => b"\n",
-            Eol::CrLf => b"\r\n",
+            Self::Cr => b"\r",
+            Self::Lf => b"\n",
+            Self::CrLf => b"\r\n",
         }
     }
 }

@@ -10,6 +10,6 @@ pub struct ParseError;
 
 impl From<ParseIntError> for ParseError {
     fn from(_: ParseIntError) -> Self {
-        ParseError
+        Self
     }
 }

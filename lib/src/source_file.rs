@@ -14,7 +14,7 @@ pub struct Position {
 
 impl Position {
     /// Line 1, column 1.
-    pub const START: Position = Position { line: 1, column: 1 };
+    pub const START: Self = Self { line: 1, column: 1 };
 
     pub fn next_column(&mut self) {
         self.column += 1;
@@ -51,7 +51,7 @@ impl Display for SourceFile {
 impl SourceFile {
     /// The start of the file at `path`, which must exist.
     pub fn new<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
-        Ok(SourceFile {
+        Ok(Self {
             path: path.as_ref().canonicalize()?,
             position: Position::START,
         })

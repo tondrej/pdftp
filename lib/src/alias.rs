@@ -26,7 +26,7 @@ impl FromStr for Alias {
                 if c.is_ascii_alphabetic()
                     && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') =>
             {
-                Ok(Alias(s.to_string()))
+                Ok(Self(s.to_string()))
             }
             _ => Err(ParseError),
         }

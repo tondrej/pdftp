@@ -23,12 +23,12 @@ impl State {
     /// # Panics
     ///
     /// When advanced after [`State::Finished`].
-    pub fn advance(self, processor: &mut Processor) -> Result<State, Error> {
+    pub fn advance(self, processor: &mut Processor) -> Result<Self, Error> {
         match self {
-            State::Normal => normal(processor),
-            State::Escaped => escaped(processor),
-            State::Directive => directive(processor),
-            State::Finished => unreachable!("the state machine was advanced after it finished"),
+            Self::Normal => normal(processor),
+            Self::Escaped => escaped(processor),
+            Self::Directive => directive(processor),
+            Self::Finished => unreachable!("the state machine was advanced after it finished"),
         }
     }
 }

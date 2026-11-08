@@ -3,8 +3,8 @@
 use crate::parse_error::ParseError;
 use std::str::FromStr;
 
-#[derive(Debug, Clone)]
 /// A PDF version, `major.minor`.
+#[derive(Debug, Clone)]
 pub struct Version {
     pub major: u8,
     pub minor: u8,
@@ -13,7 +13,7 @@ pub struct Version {
 /// Version 1.7.
 impl Default for Version {
     fn default() -> Self {
-        Version { major: 1, minor: 7 }
+        Self { major: 1, minor: 7 }
     }
 }
 
@@ -22,7 +22,7 @@ impl FromStr for Version {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (major, minor) = s.split_once('.').ok_or(ParseError)?;
-        Ok(Version {
+        Ok(Self {
             major: major.parse()?,
             minor: minor.parse()?,
         })

@@ -13,7 +13,7 @@ fn show_results(processor: &Processor) {
     let mut objects = processor.objects().collect::<Vec<_>>();
     objects.sort_by_key(|&obj| obj.id);
     for obj in objects {
-        eprintln!("{:?}", obj);
+        eprintln!("{obj:?}");
     }
 }
 

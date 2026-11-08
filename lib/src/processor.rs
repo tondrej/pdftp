@@ -141,7 +141,7 @@ impl Processor {
         {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
-                format!("Output file is the input file: {:?}", output_path),
+                format!("Output file is the input file: {output_path:?}"),
             )
             .into());
         }
@@ -273,7 +273,7 @@ impl Processor {
                     Some(offset) => (offset, obj.id.gen_num, 'n'),
                     None => (0, 65535, 'f'),
                 };
-                write!(self.output, "\n{:010} {:05} {} ", offset, gen_num, kind)?;
+                write!(self.output, "\n{offset:010} {gen_num:05} {kind} ")?;
             }
         }
         Ok(())
@@ -288,11 +288,7 @@ impl Processor {
         Ok(self.output.write_all(&[b])?)
     }
 
-    fn get_variable(&self, name: &str) -> Option<String> {
-        self.variables.get(name).cloned()
-    }
-
-    fn process_def_directive(&mut self, name: &str, value: Option<&str>) -> Result<(), Error> {
+    fn process_def_directive(&mut self, name: &str, value: Option<&str>) {
         match value {
             Some(value) => {
                 self.variables.insert(name.to_string(), value.to_string());
@@ -301,7 +297,6 @@ impl Processor {
                 self.variables.entry(name.to_string()).or_default();
             }
         }
-        Ok(())
     }
 
     fn process_else_directive(&mut self) -> Result<(), Error> {
@@ -339,14 +334,13 @@ impl Processor {
         Ok(())
     }
 
-    fn process_if_directive(&mut self, name: &str, value: Option<&str>) -> Result<(), Error> {
+    fn process_if_directive(&mut self, name: &str, value: Option<&str>) {
         let matches = match (self.variables.get(name), value) {
             (Some(variable), Some(value)) => variable == value,
             (Some(_), None) => true,
             (None, _) => false,
         };
         self.conditionals.open(matches);
-        Ok(())
     }
 
     fn process_include_directive(&mut self, path: &Path) -> Result<(), Error> {
@@ -370,7 +364,10 @@ impl Processor {
         let path = self.source_file().resolve_path(path)?;
         let mut file = File::open(path)?;
         match self.output.pass() {
-            Pass::First => self.output.offset += file.metadata()?.len() as usize,
+            Pass::First => {
+                self.output.offset +=
+                    usize::try_from(file.metadata()?.len()).map_err(io::Error::other)?;
+            }
             Pass::Second => {
                 io::copy(&mut file, &mut self.output)?;
             }
@@ -418,7 +415,7 @@ impl Processor {
             .entry(id)
             .or_insert_with(|| new_obj(id, handle))
             .offset = Some(offset);
-        write!(self.output, "{} obj", id)?;
+        write!(self.output, "{id} obj")?;
         self.object = Some(CurrentObject {
             id,
             stream_offset: None,
@@ -430,13 +427,13 @@ impl Processor {
     /// `{{ref}}`: writes an `x y R` reference.
     fn process_ref_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
         let id = self.ensure_object(handle);
-        Ok(write!(self.output, "{} R", id)?)
+        Ok(write!(self.output, "{id} R")?)
     }
 
     fn process_startxref_directive(&mut self) -> Result<(), Error> {
         match self.sections.xref_offset() {
             Some(xref_offset) if self.sections.current().is_empty() => {
-                Ok(write!(self.output, "startxref\n{}", xref_offset)?)
+                Ok(write!(self.output, "startxref\n{xref_offset}")?)
             }
             _ => Err(Error::invalid_directive(self)),
         }
@@ -445,7 +442,7 @@ impl Processor {
     fn process_startxrefobj_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
         let id = self.ensure_object(handle);
         match self.sections.declared_offset(id) {
-            Some(offset) => Ok(write!(self.output, "startxref\n{}\n", offset)?),
+            Some(offset) => Ok(write!(self.output, "startxref\n{offset}\n")?),
             None => Err(Error::handle_not_found(self, handle)),
         }
     }
@@ -475,7 +472,7 @@ impl Processor {
         };
         let stream_len = self.sections.stream_len(id);
         match (stream_len, self.output.pass()) {
-            (Some(stream_len), _) => Ok(write!(self.output, "{}", stream_len)?),
+            (Some(stream_len), _) => Ok(write!(self.output, "{stream_len}")?),
             (None, Pass::First) => {
                 if let Some(object) = self.object.as_mut() {
                     object.unwritten_streamlens += 1;
@@ -491,36 +488,32 @@ impl Processor {
             return Err(Error::catalog_not_found(self));
         };
         let size = self.sections.max_obj_num() + 1;
-        write!(self.output, "trailer <</Root {} R /Size {}", catalog, size)?;
+        write!(self.output, "trailer <</Root {catalog} R /Size {size}")?;
         if let Some(offset) = self.sections.prev_xref_offset() {
-            write!(self.output, " /Prev {}", offset)?;
+            write!(self.output, " /Prev {offset}")?;
         }
         Ok(self.output.write_all(b">>")?)
     }
 
     fn process_trailersize_directive(&mut self) -> Result<(), Error> {
         let size = self.sections.max_obj_num() + 1;
-        Ok(write!(self.output, "{}", size)?)
+        Ok(write!(self.output, "{size}")?)
     }
 
-    fn process_undef_directive(&mut self, name: &str) -> Result<(), Error> {
+    fn process_undef_directive(&mut self, name: &str) {
         self.variables.remove(name);
-        Ok(())
     }
 
     fn process_var_directive(&mut self, name: &str) -> Result<(), Error> {
-        match self.get_variable(name) {
-            Some(value) => {
-                self.output.write_all(value.as_bytes())?;
-                Ok(())
-            }
-            None => Err(Error::variable_not_found(self, name)),
-        }
+        let Some(value) = self.variables.get(name) else {
+            return Err(Error::variable_not_found(self, name));
+        };
+        Ok(self.output.write_all(value.as_bytes())?)
     }
 
     fn process_prevxref_directive(&mut self) -> Result<(), Error> {
         match self.sections.prev_xref_offset() {
-            Some(offset) => Ok(write!(self.output, "{}", offset)?),
+            Some(offset) => Ok(write!(self.output, "{offset}")?),
             None => Err(Error::invalid_directive(self)),
         }
     }
@@ -540,11 +533,11 @@ impl Processor {
     /// processed, to keep the nesting.
     fn process_directive(&mut self, directive: &Directive) -> Result<(), Error> {
         match directive {
-            Directive::If { name, value } => self.process_if_directive(name, value.as_deref())?,
+            Directive::If { name, value } => self.process_if_directive(name, value.as_deref()),
             Directive::Else => self.process_else_directive()?,
             Directive::EndIf => self.process_endif_directive()?,
             _ if !self.conditionals.is_active() => {}
-            Directive::Def { name, value } => self.process_def_directive(name, value.as_deref())?,
+            Directive::Def { name, value } => self.process_def_directive(name, value.as_deref()),
             Directive::EndStream => self.process_endstream_directive()?,
             Directive::Header { version } => self.process_header_directive(version)?,
             Directive::Include { path } => self.process_include_directive(path)?,
@@ -558,7 +551,7 @@ impl Processor {
             Directive::StreamLen => self.process_streamlen_directive()?,
             Directive::Trailer => self.process_trailer_directive()?,
             Directive::TrailerSize => self.process_trailersize_directive()?,
-            Directive::Undef { name } => self.process_undef_directive(name)?,
+            Directive::Undef { name } => self.process_undef_directive(name),
             Directive::Var { name } => self.process_var_directive(name)?,
             Directive::XRef => self.process_xref_directive()?,
         }

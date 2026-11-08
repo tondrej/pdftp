@@ -6,8 +6,8 @@ use crate::parse_error::ParseError;
 use crate::{GenNum, ObjNum};
 use std::str::FromStr;
 
-#[derive(Debug, Clone)]
 /// How a tag refers to an object.
+#[derive(Debug, Clone)]
 pub enum ObjHandle {
     /// By alias, e.g. `catalog`.
     Alias(Alias),
@@ -21,13 +21,13 @@ impl ObjHandle {
     /// number.
     pub fn from_words(words: &[&str]) -> Result<Self, ParseError> {
         match words {
-            [alias] => Ok(ObjHandle::Alias(alias.parse()?)),
+            [alias] => Ok(Self::Alias(alias.parse()?)),
             [obj_num, gen_num]
                 if let Ok(obj_num) = obj_num.parse::<ObjNum>()
                     && let Ok(gen_num) = gen_num.parse::<GenNum>()
                     && obj_num > 0 =>
             {
-                Ok(ObjHandle::Id(ObjId::new(obj_num, gen_num)))
+                Ok(Self::Id(ObjId::new(obj_num, gen_num)))
             }
             _ => Err(ParseError),
         }
