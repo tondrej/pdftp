@@ -76,7 +76,7 @@ mod tests {
             "out",
         ])
         .unwrap();
-        assert!(args.variable.is_empty());
+        assert_eq!(args.variable, Vec::<(String, String)>::new());
         for argv in [
             vec!["pdftp", "-i", "in"],
             vec!["pdftp", "-o", "out"],

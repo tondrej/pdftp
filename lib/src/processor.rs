@@ -126,10 +126,13 @@ impl Write for Output {
 
 impl Processor {
     /// Creates a processor for the template at `input_path`, writing to `output_path`, with
-    /// the given variables for `{{var}}` and `{{if}}`.
+    /// the given variables for `{{var}}` and `{{if}}`. The output isn't touched until
+    /// [`Processor::execute`] succeeds.
     ///
-    /// Fails if the template doesn't exist, or if `output_path` is the template itself. The
-    /// output isn't touched until [`Processor::execute`] succeeds.
+    /// # Errors
+    ///
+    /// [`Error::Io`] if the template doesn't exist, or with
+    /// [`std::io::ErrorKind::AlreadyExists`] if `output_path` is the template itself.
     pub fn new<P: AsRef<Path>, Q: AsRef<Path>>(
         input_path: P,
         output_path: Q,
@@ -141,7 +144,7 @@ impl Processor {
         {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
-                format!("Output file is the input file: {output_path:?}"),
+                format!("Output file is the input file: {}", output_path.display()),
             )
             .into());
         }
@@ -575,6 +578,11 @@ impl Processor {
     /// The output is written to `<output>.tmp` and renamed over the output only when
     /// everything succeeded, so on an error the existing output is left as it was. Running it
     /// again on the same template gives the same output.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`] from processing the template, e.g. an invalid directive, a missing included
+    /// file or a failure to write the output.
     pub fn execute(&mut self) -> Result<(), Error> {
         let temp_path = self.output_path.with_added_extension("tmp");
         let result = self.write_output(&temp_path);
@@ -640,7 +648,7 @@ fn new_obj(id: ObjId, handle: &ObjHandle) -> Obj {
         offset: None,
         alias: match handle {
             ObjHandle::Alias(alias) => Some(alias.clone()),
-            _ => None,
+            ObjHandle::Id(_) => None,
         },
         stream_len: None,
     }

@@ -203,13 +203,12 @@ mod tests {
     }
 
     fn entries(sections: &Sections) -> Vec<(usize, u16, Option<usize>)> {
-        match sections.xref_entries() {
-            Ok(entries) => entries
-                .iter()
-                .map(|obj| (obj.id.obj_num, obj.id.gen_num, obj.offset))
-                .collect(),
-            Err(_) => panic!("unexpected xref error"),
-        }
+        sections
+            .xref_entries()
+            .expect("no xref error")
+            .iter()
+            .map(|obj| (obj.id.obj_num, obj.id.gen_num, obj.offset))
+            .collect()
     }
 
     #[test]
@@ -259,7 +258,7 @@ mod tests {
         assert_eq!(sections.declared_offset(ObjId::new(9, 0)), None);
         assert!(sections.is_aliased(ObjId::new(1, 0)));
         assert!(!sections.is_aliased(ObjId::new(2, 0)));
-        assert!(Sections::new().max_obj_num() == 0);
+        assert_eq!(Sections::new().max_obj_num(), 0);
     }
 
     #[test]
