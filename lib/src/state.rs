@@ -19,12 +19,16 @@ pub enum State {
 
 impl State {
     /// Reads from the processor's current file and returns the next state.
+    ///
+    /// # Panics
+    ///
+    /// When advanced after [`State::Finished`].
     pub fn advance(self, processor: &mut Processor) -> Result<State, Error> {
         match self {
             State::Normal => normal(processor),
             State::Escaped => escaped(processor),
             State::Directive => directive(processor),
-            State::Finished => Err(Error::Finished),
+            State::Finished => unreachable!("the state machine was advanced after it finished"),
         }
     }
 }

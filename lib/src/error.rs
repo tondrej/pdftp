@@ -23,9 +23,6 @@ pub enum Error {
     /// `{{if}}` without its `{{endif}}`.
     #[error("{source_file}: Unexpected end of file")]
     Eof { source_file: SourceFile },
-    /// The state machine was advanced after it finished. Indicates a bug.
-    #[error("Processing finished already")]
-    Finished,
     /// A tag that can't be parsed or isn't allowed where it is, e.g. an unknown tag, a wrong
     /// number of arguments, `{{else}}` without `{{if}}`, `{{startxref}}` before its `{{xref}}`
     /// or a recursive `{{include}}`. `directive` is the text between `{{` and `}}`.
