@@ -3,9 +3,9 @@
 use crate::obj::ObjId;
 use crate::obj_handle::ObjHandle;
 use crate::processor::Processor;
+use crate::sections::XrefError;
 use crate::source_file::SourceFile;
 use crate::state::State;
-use crate::{GenNum, ObjNum};
 use thiserror::Error;
 
 /// An error while processing a template.
@@ -52,27 +52,12 @@ pub enum Error {
     /// `{{trailer}}` without an object with the alias `catalog`.
     #[error("{source_file}: Catalog not found")]
     CatalogNotFound { source_file: SourceFile },
-    /// An xref section would list two generations of the same object number.
-    #[error(
-        "{source_file}: Object {obj_num} has generations {gen_num1} and {gen_num2} in one xref section"
-    )]
-    DuplicateObject {
+    /// An `{{xref}}` can't list the objects of its section: two generations of one object
+    /// number, or a free entry that would delete another generation of a declared object.
+    #[error("{source_file}: {error}")]
+    Xref {
         source_file: SourceFile,
-        obj_num: ObjNum,
-        gen_num1: GenNum,
-        gen_num2: GenNum,
-    },
-    /// An xref section would list object `obj_num gen_num1`, which is only referenced, as free,
-    /// while generation `gen_num2` of the same object number is declared. The free entry would
-    /// delete that object.
-    #[error(
-        "{source_file}: Object {obj_num} {gen_num1} is referenced but not declared, while generation {gen_num2} is in use"
-    )]
-    UndeclaredGeneration {
-        source_file: SourceFile,
-        obj_num: ObjNum,
-        gen_num1: GenNum,
-        gen_num2: GenNum,
+        error: XrefError,
     },
 }
 
@@ -101,21 +86,6 @@ impl Error {
     pub(crate) fn catalog_not_found(processor: &Processor) -> Error {
         Error::CatalogNotFound {
             source_file: location(processor),
-        }
-    }
-
-    /// Creates [`Error::DuplicateObject`].
-    pub(crate) fn duplicate_object(
-        processor: &Processor,
-        obj_num: ObjNum,
-        gen_num1: GenNum,
-        gen_num2: GenNum,
-    ) -> Error {
-        Error::DuplicateObject {
-            source_file: location(processor),
-            obj_num,
-            gen_num1,
-            gen_num2,
         }
     }
 
@@ -151,18 +121,11 @@ impl Error {
         }
     }
 
-    /// Creates [`Error::UndeclaredGeneration`].
-    pub(crate) fn undeclared_generation(
-        processor: &Processor,
-        obj_num: ObjNum,
-        gen_num1: GenNum,
-        gen_num2: GenNum,
-    ) -> Error {
-        Error::UndeclaredGeneration {
+    /// Creates [`Error::Xref`].
+    pub(crate) fn xref(processor: &Processor, error: XrefError) -> Error {
+        Error::Xref {
             source_file: location(processor),
-            obj_num,
-            gen_num1,
-            gen_num2,
+            error,
         }
     }
 

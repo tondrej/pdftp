@@ -8,7 +8,7 @@ use crate::directive::{Directive, ENDSTREAM, STREAM};
 use crate::error::Error;
 use crate::obj::{Obj, ObjId};
 use crate::obj_handle::ObjHandle;
-use crate::sections::{Sections, XrefError};
+use crate::sections::Sections;
 use crate::source_file::{Position, SourceFile};
 use crate::state::State;
 use crate::version::Version;
@@ -502,23 +502,10 @@ impl Processor {
     }
 
     fn process_xref_directive(&mut self) -> Result<(), Error> {
-        let objects = match self.sections.xref_entries() {
-            Ok(objects) => objects,
-            Err(XrefError::DuplicateObject {
-                obj_num,
-                gen_num1,
-                gen_num2,
-            }) => return Err(Error::duplicate_object(self, obj_num, gen_num1, gen_num2)),
-            Err(XrefError::UndeclaredGeneration {
-                obj_num,
-                gen_num1,
-                gen_num2,
-            }) => {
-                return Err(Error::undeclared_generation(
-                    self, obj_num, gen_num1, gen_num2,
-                ));
-            }
-        };
+        let objects = self
+            .sections
+            .xref_entries()
+            .map_err(|error| Error::xref(self, error))?;
         let offset = self.output.offset;
         self.write_xref_table(&objects)?;
         self.sections.close(offset);

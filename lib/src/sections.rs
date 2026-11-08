@@ -3,10 +3,13 @@
 use crate::obj::{Obj, ObjId};
 use crate::{GenNum, ObjNum};
 use std::collections::HashMap;
+use thiserror::Error;
 
 /// Why the open section can't be written as an xref table.
+#[derive(Debug, Error)]
 pub enum XrefError {
     /// The section has two generations of the same object number.
+    #[error("Object {obj_num} has generations {gen_num1} and {gen_num2} in one xref section")]
     DuplicateObject {
         obj_num: ObjNum,
         gen_num1: GenNum,
@@ -14,6 +17,9 @@ pub enum XrefError {
     },
     /// An object only referenced in the section would get a free entry, while another
     /// generation of the same object number is declared.
+    #[error(
+        "Object {obj_num} {gen_num1} is referenced but not declared, while generation {gen_num2} is in use"
+    )]
     UndeclaredGeneration {
         obj_num: ObjNum,
         gen_num1: GenNum,
