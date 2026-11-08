@@ -5,7 +5,6 @@ use crate::obj_handle::ObjHandle;
 use crate::processor::Processor;
 use crate::sections::XrefError;
 use crate::source_file::SourceFile;
-use crate::state::State;
 use thiserror::Error;
 
 /// An error while processing a template.
@@ -61,23 +60,13 @@ pub enum Error {
     },
 }
 
-/// The position for an error: the opening `{{` of the tag being processed, otherwise the current
-/// position.
-fn location(processor: &Processor) -> SourceFile {
-    let mut source_file = processor.source_file().clone();
-    if processor.state == State::Directive {
-        source_file.position = processor.directive_position;
-    }
-    source_file
-}
-
 /// Constructors taking the position from the processor: the opening `{{` of the tag being
 /// processed, otherwise the current position.
 impl Error {
     /// Creates [`Error::AliasNotFound`].
     pub(crate) fn alias_not_found(processor: &Processor, alias: &str) -> Error {
         Error::AliasNotFound {
-            source_file: location(processor),
+            source_file: processor.location(),
             alias: alias.to_string(),
         }
     }
@@ -85,14 +74,14 @@ impl Error {
     /// Creates [`Error::CatalogNotFound`].
     pub(crate) fn catalog_not_found(processor: &Processor) -> Error {
         Error::CatalogNotFound {
-            source_file: location(processor),
+            source_file: processor.location(),
         }
     }
 
     /// Creates [`Error::Eof`].
     pub(crate) fn eof(processor: &Processor) -> Error {
         Error::Eof {
-            source_file: location(processor),
+            source_file: processor.location(),
         }
     }
 
@@ -108,15 +97,15 @@ impl Error {
     /// Creates [`Error::InvalidDirective`] for the tag being processed.
     pub(crate) fn invalid_directive(processor: &Processor) -> Error {
         Error::InvalidDirective {
-            source_file: location(processor),
-            directive: String::from_utf8_lossy(&processor.directive_text).into_owned(),
+            source_file: processor.location(),
+            directive: processor.directive_text(),
         }
     }
 
     /// Creates [`Error::ObjectNotFound`].
     pub(crate) fn object_not_found(processor: &Processor, obj_id: ObjId) -> Error {
         Error::ObjectNotFound {
-            source_file: location(processor),
+            source_file: processor.location(),
             obj_id,
         }
     }
@@ -124,7 +113,7 @@ impl Error {
     /// Creates [`Error::Xref`].
     pub(crate) fn xref(processor: &Processor, error: XrefError) -> Error {
         Error::Xref {
-            source_file: location(processor),
+            source_file: processor.location(),
             error,
         }
     }
@@ -132,7 +121,7 @@ impl Error {
     /// Creates [`Error::VariableNotFound`].
     pub(crate) fn variable_not_found(processor: &Processor, variable: &str) -> Error {
         Error::VariableNotFound {
-            source_file: location(processor),
+            source_file: processor.location(),
             name: variable.to_string(),
         }
     }

@@ -26,7 +26,6 @@ mod parse_error;
 pub mod processor;
 mod sections;
 mod source_file;
-mod state;
 mod version;
 
 /// A PDF object number.

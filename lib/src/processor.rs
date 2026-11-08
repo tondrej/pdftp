@@ -10,7 +10,6 @@ use crate::obj::{Obj, ObjId};
 use crate::obj_handle::ObjHandle;
 use crate::sections::Sections;
 use crate::source_file::{Position, SourceFile};
-use crate::state::State;
 use crate::version::Version;
 use std::collections::HashMap;
 use std::fs;
@@ -18,6 +17,10 @@ use std::fs::File;
 use std::io;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
+
+mod state;
+
+use state::State;
 
 /// A pass over the template.
 #[derive(Debug, Copy, Clone)]
@@ -47,11 +50,11 @@ pub struct Processor {
     output_path: PathBuf,
     variables: HashMap<String, String>,
     output: Output,
-    pub(crate) state: State,
+    state: State,
     /// The text of the directive being read, between `{{` and `}}`.
-    pub(crate) directive_text: Vec<u8>,
+    directive_text: Vec<u8>,
     /// The line and column of the opening `{{` of the directive being read.
-    pub(crate) directive_position: Position,
+    directive_position: Position,
 }
 
 /// The object of the last `{{object}}` tag, and its stream.
@@ -169,14 +172,29 @@ impl Processor {
             .reader
     }
 
+    /// The position for an error: the opening `{{` of the directive being read, otherwise the
+    /// current position.
+    pub(crate) fn location(&self) -> SourceFile {
+        let mut source_file = self.source_file().clone();
+        if self.state == State::Directive {
+            source_file.position = self.directive_position;
+        }
+        source_file
+    }
+
+    /// The text of the directive being read, for error messages.
+    pub(crate) fn directive_text(&self) -> String {
+        String::from_utf8_lossy(&self.directive_text).into_owned()
+    }
+
     /// The file being processed and the position in it, the template before processing.
-    pub(crate) fn source_file(&self) -> &SourceFile {
+    fn source_file(&self) -> &SourceFile {
         self.frames
             .last()
             .map_or(&self.input, |frame| &frame.source_file)
     }
 
-    pub(crate) fn source_file_mut(&mut self) -> &mut SourceFile {
+    fn source_file_mut(&mut self) -> &mut SourceFile {
         &mut self
             .frames
             .last_mut()
@@ -185,7 +203,7 @@ impl Processor {
     }
 
     /// The next byte of the file being processed, without consuming it.
-    pub(crate) fn peek_byte(&mut self) -> Result<Option<u8>, Error> {
+    fn peek_byte(&mut self) -> Result<Option<u8>, Error> {
         Ok(self.reader_mut().peek_byte()?)
     }
 
@@ -196,7 +214,7 @@ impl Processor {
 
     /// Consumes the next byte, advancing the column. A UTF-8 character counts as one column;
     /// line breaks are counted by [`Processor::next_line`].
-    pub(crate) fn next_byte(&mut self) -> Result<Option<u8>, Error> {
+    fn next_byte(&mut self) -> Result<Option<u8>, Error> {
         let b = self.reader_mut().next_byte()?;
         // UTF-8 continuation bytes don't start a new column
         if b.is_some_and(|b| b != b'\n' && b != b'\r' && b & 0xc0 != 0x80) {
@@ -206,7 +224,7 @@ impl Processor {
     }
 
     /// Consumes the next byte if it is one of `bytes`.
-    pub(crate) fn next_byte_is(&mut self, bytes: &[u8]) -> Result<bool, Error> {
+    fn next_byte_is(&mut self, bytes: &[u8]) -> Result<bool, Error> {
         let result = self.peek_byte_is(bytes)?;
         if result {
             self.next_byte()?;
@@ -216,7 +234,7 @@ impl Processor {
 
     /// The line break starting with `b`, which was just consumed, if it is one. Consumes the
     /// `\n` of a `\r\n`.
-    pub(crate) fn line_break(&mut self, b: u8) -> Result<Option<Eol>, Error> {
+    fn line_break(&mut self, b: u8) -> Result<Option<Eol>, Error> {
         Ok(match b {
             b'\n' => Some(Eol::Lf),
             b'\r' if self.next_byte_is(b"\n")? => Some(Eol::CrLf),
@@ -227,7 +245,7 @@ impl Processor {
 
     /// Writes a line break from the template, unless it is in a skipped branch, and advances
     /// to the next line.
-    pub(crate) fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
+    fn next_line(&mut self, eol: Eol) -> Result<(), Error> {
         self.source_file_mut().position.next_line();
         let offset = self.output.offset;
         for &b in eol.as_bytes() {
@@ -262,7 +280,7 @@ impl Processor {
     }
 
     /// Writes a byte of template text, unless it is in a skipped branch.
-    pub(crate) fn process_byte(&mut self, b: u8) -> Result<(), Error> {
+    fn process_byte(&mut self, b: u8) -> Result<(), Error> {
         if !self.conditionals.is_active() {
             return Ok(());
         }
@@ -520,7 +538,7 @@ impl Processor {
 
     /// Processes a parsed tag. In a skipped branch only `{{if}}`, `{{else}}` and `{{endif}}` are
     /// processed, to keep the nesting.
-    pub(crate) fn process_directive(&mut self, directive: &Directive) -> Result<(), Error> {
+    fn process_directive(&mut self, directive: &Directive) -> Result<(), Error> {
         match directive {
             Directive::If { name, value } => self.process_if_directive(name, value.as_deref())?,
             Directive::Else => self.process_else_directive()?,

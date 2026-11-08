@@ -1,8 +1,8 @@
 //! The state machine reading a template: text, `\` escapes and tags.
 
+use super::Processor;
 use crate::directive::Directive;
 use crate::error::Error;
-use crate::processor::Processor;
 
 /// What the state machine is reading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
