@@ -279,17 +279,15 @@ impl Processor {
     }
 
     fn process_else_directive(&mut self) -> Result<(), Error> {
-        if !self.conditionals.else_branch() {
-            return Err(Error::invalid_directive(self));
-        }
-        Ok(())
+        self.conditionals
+            .else_branch()
+            .map_err(|_| Error::invalid_directive(self))
     }
 
     fn process_endif_directive(&mut self) -> Result<(), Error> {
-        if !self.conditionals.close() {
-            return Err(Error::invalid_directive(self));
-        }
-        Ok(())
+        self.conditionals
+            .close()
+            .map_err(|_| Error::invalid_directive(self))
     }
 
     fn process_endstream_directive(&mut self) -> Result<(), Error> {

@@ -10,6 +10,10 @@ struct Conditional {
     on: bool,
 }
 
+/// An `{{else}}` or `{{endif}}` without a matching `{{if}}`.
+#[derive(Debug)]
+pub struct Unmatched;
+
 /// The open `{{if}}` tags, innermost last.
 #[derive(Clone, Debug)]
 pub struct Conditionals {
@@ -34,26 +38,22 @@ impl Conditionals {
         self.update();
     }
 
-    /// Switches the innermost `{{if}}` to its `{{else}}` branch. Returns `false` if there is no
-    /// open `{{if}}`, or it is in its `{{else}}` branch already.
-    #[must_use]
-    pub fn else_branch(&mut self) -> bool {
+    /// Switches the innermost `{{if}}` to its `{{else}}` branch. Fails if there is no open
+    /// `{{if}}`, or it is in its `{{else}}` branch already.
+    pub fn else_branch(&mut self) -> Result<(), Unmatched> {
         match self.open.last_mut() {
             Some(conditional) if conditional.on => conditional.on = false,
-            _ => return false,
+            _ => return Err(Unmatched),
         }
         self.update();
-        true
+        Ok(())
     }
 
-    /// Closes the innermost `{{if}}`. Returns `false` if there is none.
-    #[must_use]
-    pub fn close(&mut self) -> bool {
-        if self.open.pop().is_none() {
-            return false;
-        }
+    /// Closes the innermost `{{if}}`. Fails if there is none.
+    pub fn close(&mut self) -> Result<(), Unmatched> {
+        self.open.pop().ok_or(Unmatched)?;
         self.update();
-        true
+        Ok(())
     }
 
     /// Whether output is written, i.e. every open `{{if}}` is in its taken branch.
