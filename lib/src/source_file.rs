@@ -2,27 +2,91 @@
 
 use crate::error::Error;
 use std::fmt::{Display, Formatter};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+
+macro_rules! position_number {
+    ($(#[$meta:meta])* $name:ident) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub struct $name(NonZeroUsize);
+
+        impl $name {
+            pub const MIN: Self = Self(NonZeroUsize::MIN);
+
+            #[must_use]
+            pub const fn get(self) -> usize {
+                self.0.get()
+            }
+
+            #[must_use]
+            pub fn checked_add(self, rhs: usize) -> Option<Self> {
+                self.0.checked_add(rhs).map(Self)
+            }
+        }
+
+        impl Display for $name {
+            fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+                Display::fmt(&self.0, f)
+            }
+        }
+
+        impl From<$name> for usize {
+            fn from(value: $name) -> Self {
+                value.0.get()
+            }
+        }
+
+        impl TryFrom<usize> for $name {
+            type Error = std::num::TryFromIntError;
+
+            fn try_from(value: usize) -> Result<Self, Self::Error> {
+                NonZeroUsize::try_from(value).map(Self)
+            }
+        }
+
+        impl PartialEq<usize> for $name {
+            fn eq(&self, other: &usize) -> bool {
+                self.0.get() == *other
+            }
+        }
+
+        impl PartialEq<$name> for usize {
+            fn eq(&self, other: &$name) -> bool {
+                *self == other.0.get()
+            }
+        }
+    };
+}
+
+position_number!(
+    /// A 1-based line number in a template.
+    LineNo
+);
+position_number!(
+    /// A 1-based column number in a template. A UTF-8 character counts as one column.
+    ColumnNo
+);
 
 /// A line and column in a template, both starting at 1. A UTF-8 character counts as one
 /// column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Position {
-    pub line: usize,
-    pub column: usize,
+    pub line: LineNo,
+    pub column: ColumnNo,
 }
 
 impl Position {
     /// Line 1, column 1.
-    pub const START: Self = Self { line: 1, column: 1 };
+    pub const START: Self = Self { line: LineNo::MIN, column: ColumnNo::MIN };
 
     pub fn next_column(&mut self) {
-        self.column += 1;
+        self.column = self.column.checked_add(1).expect("Column number overflow");
     }
 
     pub fn next_line(&mut self) {
-        self.line += 1;
-        self.column = 1;
+        self.line = self.line.checked_add(1).expect("Line number overflow");
+        self.column = ColumnNo::MIN;
     }
 }
 
