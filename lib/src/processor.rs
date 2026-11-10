@@ -9,7 +9,7 @@ use crate::error::Error;
 use crate::obj::{Obj, ObjId};
 use crate::obj_handle::ObjHandle;
 use crate::sections::Sections;
-use crate::source_file::{Position, SourceFile};
+use crate::source_file::{Position, SourceFileInfo};
 use crate::version::Version;
 use std::collections::HashMap;
 use std::fs;
@@ -41,7 +41,7 @@ pub struct Processor {
     /// The files being processed, the template first and the innermost include last.
     frames: Vec<Frame>,
     /// The template.
-    input: SourceFile,
+    input: SourceFileInfo,
     /// The variables given to [`Processor::new`], restored at the start of each pass.
     initial_variables: HashMap<String, String>,
     /// The object of the last `{{object}}` tag.
@@ -70,14 +70,14 @@ struct CurrentObject {
 struct Frame {
     reader: ByteReader<File>,
     /// The position in the file.
-    source_file: SourceFile,
+    info: SourceFileInfo,
 }
 
 impl Frame {
-    fn open(source_file: SourceFile) -> io::Result<Self> {
+    fn open(info: SourceFileInfo) -> io::Result<Self> {
         Ok(Self {
-            reader: ByteReader::new(File::open(&source_file.path)?),
-            source_file,
+            reader: ByteReader::new(File::open(&info.path)?),
+            info,
         })
     }
 }
@@ -138,7 +138,7 @@ impl Processor {
         output_path: Q,
         variables: impl IntoIterator<Item = (String, String)>,
     ) -> Result<Self, Error> {
-        let source_file = SourceFile::new(input_path)?;
+        let source_file = SourceFileInfo::new(input_path)?;
         if let Ok(output_path) = output_path.as_ref().canonicalize()
             && output_path == source_file.path
         {
@@ -177,7 +177,7 @@ impl Processor {
 
     /// The position for an error: the opening `{{` of the directive being read, otherwise the
     /// current position.
-    pub(crate) fn location(&self) -> SourceFile {
+    pub(crate) fn location(&self) -> SourceFileInfo {
         let mut source_file = self.source_file().clone();
         if self.state == State::Directive {
             source_file.position = self.directive_position;
@@ -191,18 +191,18 @@ impl Processor {
     }
 
     /// The file being processed and the position in it, the template before processing.
-    fn source_file(&self) -> &SourceFile {
+    fn source_file(&self) -> &SourceFileInfo {
         self.frames
             .last()
-            .map_or(&self.input, |frame| &frame.source_file)
+            .map_or(&self.input, |frame| &frame.info)
     }
 
-    fn source_file_mut(&mut self) -> &mut SourceFile {
+    fn source_file_mut(&mut self) -> &mut SourceFileInfo {
         &mut self
             .frames
             .last_mut()
             .expect("a file is being processed")
-            .source_file
+            .info
     }
 
     /// The next byte of the file being processed, without consuming it.
@@ -347,11 +347,11 @@ impl Processor {
     }
 
     fn process_include_directive(&mut self, path: &Path) -> Result<(), Error> {
-        let source_file = SourceFile::new(self.source_file().resolve_path(path)?)?;
+        let source_file = SourceFileInfo::new(self.source_file().resolve_path(path)?)?;
         if self
             .frames
             .iter()
-            .any(|frame| frame.source_file.path == source_file.path)
+            .any(|frame| frame.info.path == source_file.path)
         {
             return Err(Error::invalid_directive(self));
         }

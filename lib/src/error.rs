@@ -4,7 +4,7 @@ use crate::obj::ObjId;
 use crate::obj_handle::ObjHandle;
 use crate::processor::Processor;
 use crate::sections::XrefError;
-use crate::source_file::SourceFile;
+use crate::source_file::SourceFileInfo;
 use thiserror::Error;
 
 /// An error while processing a template.
@@ -20,42 +20,42 @@ pub enum Error {
     Io(#[from] std::io::Error),
     /// The template ended in the middle of something: a `\` escape at the very end, or an
     /// `{{if}}` without its `{{endif}}`.
-    #[error("{source_file}: Unexpected end of file")]
-    Eof { source_file: SourceFile },
+    #[error("{file_info}: Unexpected end of file")]
+    Eof { file_info: SourceFileInfo },
     /// A tag that can't be parsed or isn't allowed where it is, e.g. an unknown tag, a wrong
     /// number of arguments, `{{else}}` without `{{if}}`, `{{startxref}}` before its `{{xref}}`
     /// or a recursive `{{include}}`. `directive` is the text between `{{` and `}}`.
-    #[error("{source_file}: Invalid directive: {directive:?}")]
+    #[error("{file_info}: Invalid directive: {directive:?}")]
     InvalidDirective {
-        source_file: SourceFile,
+        file_info: SourceFileInfo,
         directive: String,
     },
     /// `{{startxrefobj alias}}` before the object with that alias is declared.
-    #[error("{source_file}: Alias not found: {alias:?}")]
+    #[error("{file_info}: Alias not found: {alias:?}")]
     AliasNotFound {
-        source_file: SourceFile,
+        file_info: SourceFileInfo,
         alias: String,
     },
     /// `{{startxrefobj x y}}` before object `x y` is declared.
-    #[error("{source_file}: Object not found: {}, {}", .obj_id.obj_num, .obj_id.gen_num)]
+    #[error("{file_info}: Object not found: {}, {}", .obj_id.obj_num, .obj_id.gen_num)]
     ObjectNotFound {
-        source_file: SourceFile,
+        file_info: SourceFileInfo,
         obj_id: ObjId,
     },
     /// `{{var name}}` of a variable that isn't defined.
-    #[error("{source_file}: Variable not found: {name:?}")]
+    #[error("{file_info}: Variable not found: {name:?}")]
     VariableNotFound {
-        source_file: SourceFile,
+        file_info: SourceFileInfo,
         name: String,
     },
     /// `{{trailer}}` without an object with the alias `catalog`.
-    #[error("{source_file}: Catalog not found")]
-    CatalogNotFound { source_file: SourceFile },
+    #[error("{file_info}: Catalog not found")]
+    CatalogNotFound { file_info: SourceFileInfo },
     /// An `{{xref}}` can't list the objects of its section: two generations of one object
     /// number, or a free entry that would delete another generation of a declared object.
-    #[error("{source_file}: {error}")]
+    #[error("{file_info}: {error}")]
     Xref {
-        source_file: SourceFile,
+        file_info: SourceFileInfo,
         error: XrefError,
     },
 }
@@ -66,7 +66,7 @@ impl Error {
     /// Creates [`Error::AliasNotFound`].
     pub(crate) fn alias_not_found(processor: &Processor, alias: &str) -> Self {
         Self::AliasNotFound {
-            source_file: processor.location(),
+            file_info: processor.location(),
             alias: alias.to_string(),
         }
     }
@@ -74,14 +74,14 @@ impl Error {
     /// Creates [`Error::CatalogNotFound`].
     pub(crate) fn catalog_not_found(processor: &Processor) -> Self {
         Self::CatalogNotFound {
-            source_file: processor.location(),
+            file_info: processor.location(),
         }
     }
 
     /// Creates [`Error::Eof`].
     pub(crate) fn eof(processor: &Processor) -> Self {
         Self::Eof {
-            source_file: processor.location(),
+            file_info: processor.location(),
         }
     }
 
@@ -97,7 +97,7 @@ impl Error {
     /// Creates [`Error::InvalidDirective`] for the tag being processed.
     pub(crate) fn invalid_directive(processor: &Processor) -> Self {
         Self::InvalidDirective {
-            source_file: processor.location(),
+            file_info: processor.location(),
             directive: processor.directive_text(),
         }
     }
@@ -105,7 +105,7 @@ impl Error {
     /// Creates [`Error::ObjectNotFound`].
     pub(crate) fn object_not_found(processor: &Processor, obj_id: ObjId) -> Self {
         Self::ObjectNotFound {
-            source_file: processor.location(),
+            file_info: processor.location(),
             obj_id,
         }
     }
@@ -113,7 +113,7 @@ impl Error {
     /// Creates [`Error::Xref`].
     pub(crate) fn xref(processor: &Processor, error: XrefError) -> Self {
         Self::Xref {
-            source_file: processor.location(),
+            file_info: processor.location(),
             error,
         }
     }
@@ -121,7 +121,7 @@ impl Error {
     /// Creates [`Error::VariableNotFound`].
     pub(crate) fn variable_not_found(processor: &Processor, variable: &str) -> Self {
         Self::VariableNotFound {
-            source_file: processor.location(),
+            file_info: processor.location(),
             name: variable.to_string(),
         }
     }

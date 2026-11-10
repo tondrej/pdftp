@@ -99,20 +99,20 @@ impl Display for Position {
 
 /// A template file and a position in it.
 #[derive(Debug, Clone)]
-pub struct SourceFile {
+pub struct SourceFileInfo {
     /// The canonical path.
     pub path: PathBuf,
     pub position: Position,
 }
 
 /// Formats as `path:line:column`.
-impl Display for SourceFile {
+impl Display for SourceFileInfo {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}:{}", self.path.display(), self.position)
     }
 }
 
-impl SourceFile {
+impl SourceFileInfo {
     /// The start of the file at `path`, which must exist.
     pub fn new<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
         Ok(Self {
