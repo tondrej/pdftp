@@ -24,12 +24,10 @@ fn list_objects(processor: &Processor) -> io::Result<()> {
         let alias = obj
             .alias
             .as_ref()
-            .map(|alias| format!(" {alias}"))
-            .unwrap_or_default();
+            .map_or_default(|alias| format!(" {alias}"));
         let stream = obj
             .stream_len
-            .map(|stream_len| format!(" stream {stream_len}"))
-            .unwrap_or_default();
+            .map_or_default(|stream_len| format!(" stream {stream_len}"));
         let line = format!("{:<6} {location:<14}{alias}{stream}", obj.id.to_string());
         writeln!(out, "{}", line.trim_end())?;
     }

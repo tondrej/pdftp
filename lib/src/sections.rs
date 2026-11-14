@@ -31,7 +31,7 @@ pub enum XrefError {
 /// Objects declared or first referenced in each xref section, and the offsets of the xref
 /// tables closing them.
 #[derive(Default)]
-pub struct Sections {
+pub struct XRefSections {
     /// The sections closed by an xref table.
     closed: Vec<HashMap<ObjId, Obj>>,
     /// The section not closed yet.
@@ -41,7 +41,7 @@ pub struct Sections {
     measured: Vec<HashMap<ObjId, usize>>,
 }
 
-impl Sections {
+impl XRefSections {
     /// One empty, open section.
     pub fn new() -> Self {
         Self::default()
@@ -186,7 +186,7 @@ impl Sections {
 
 #[cfg(test)]
 mod tests {
-    use super::{Sections, XrefError};
+    use super::{XRefSections, XrefError};
     use crate::obj::{Obj, ObjId};
 
     fn obj(obj_num: usize, gen_num: u16, offset: Option<usize>, alias: Option<&str>) -> Obj {
@@ -198,11 +198,11 @@ mod tests {
         }
     }
 
-    fn insert(sections: &mut Sections, obj: Obj) {
+    fn insert(sections: &mut XRefSections, obj: Obj) {
         sections.current_mut().insert(obj.id, obj);
     }
 
-    fn entries(sections: &Sections) -> Vec<(usize, u16, Option<usize>)> {
+    fn entries(sections: &XRefSections) -> Vec<(usize, u16, Option<usize>)> {
         sections
             .xref_entries()
             .expect("no xref error")
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn xref_offsets() {
-        let mut sections = Sections::new();
+        let mut sections = XRefSections::new();
         assert_eq!(sections.index(), 0);
         assert_eq!(sections.xref_offset(), None);
         assert_eq!(sections.prev_xref_offset(), None);
@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn lookups() {
-        let mut sections = Sections::new();
+        let mut sections = XRefSections::new();
         insert(&mut sections, obj(1, 0, Some(5), Some("a")));
         insert(&mut sections, obj(4, 0, None, None));
         sections.close(50);
@@ -258,12 +258,12 @@ mod tests {
         assert_eq!(sections.declared_offset(ObjId::new(9, 0)), None);
         assert!(sections.is_aliased(ObjId::new(1, 0)));
         assert!(!sections.is_aliased(ObjId::new(2, 0)));
-        assert_eq!(Sections::new().max_obj_num(), 0);
+        assert_eq!(XRefSections::new().max_obj_num(), 0);
     }
 
     #[test]
     fn xref_entries() {
-        let mut sections = Sections::new();
+        let mut sections = XRefSections::new();
         insert(&mut sections, obj(3, 0, Some(30), None));
         insert(&mut sections, obj(1, 0, Some(10), None));
         insert(&mut sections, obj(2, 0, None, None));
@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn xref_errors() {
-        let mut sections = Sections::new();
+        let mut sections = XRefSections::new();
         insert(&mut sections, obj(1, 0, Some(10), None));
         insert(&mut sections, obj(1, 2, Some(20), None));
         assert!(matches!(
@@ -297,7 +297,7 @@ mod tests {
             })
         ));
 
-        let mut sections = Sections::new();
+        let mut sections = XRefSections::new();
         insert(&mut sections, obj(1, 0, Some(10), None));
         sections.close(20);
         insert(&mut sections, obj(1, 1, None, None));
@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn stream_lengths() {
-        let mut sections = Sections::new();
+        let mut sections = XRefSections::new();
         insert(
             &mut sections,
             Obj {
@@ -350,6 +350,6 @@ mod tests {
         );
         assert_eq!(sections.stream_len(ObjId::new(1, 0)), Some(9));
         // a new pass from scratch forgets the measured lengths
-        assert_eq!(Sections::new().stream_len(ObjId::new(1, 0)), None);
+        assert_eq!(XRefSections::new().stream_len(ObjId::new(1, 0)), None);
     }
 }

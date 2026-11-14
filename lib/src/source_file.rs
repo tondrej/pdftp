@@ -1,7 +1,9 @@
 //! Template files and positions in them.
 
+use crate::byte_reader::ByteReader;
 use crate::error::Error;
 use std::fmt::{Display, Formatter};
+use std::fs::File;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
@@ -78,7 +80,10 @@ pub struct Position {
 
 impl Position {
     /// Line 1, column 1.
-    pub const START: Self = Self { line: LineNo::MIN, column: ColumnNo::MIN };
+    pub const START: Self = Self {
+        line: LineNo::MIN,
+        column: ColumnNo::MIN,
+    };
 
     pub fn next_column(&mut self) {
         self.column = self.column.checked_add(1).expect("Column number overflow");
@@ -126,5 +131,23 @@ impl SourceFileInfo {
     pub fn resolve_path(&self, path: &Path) -> Result<PathBuf, Error> {
         let directory = self.path.parent().unwrap_or(Path::new(""));
         Ok(directory.join(path).canonicalize()?)
+    }
+}
+
+/// A file being processed.
+pub(crate) struct SourceFile {
+    pub(crate) reader: ByteReader<File>,
+    /// The position in the file.
+    pub(crate) info: SourceFileInfo,
+}
+
+impl SourceFile {
+    /// Opens the file at `path`, at its start.
+    pub(crate) fn open<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
+        let info = SourceFileInfo::new(path)?;
+        Ok(Self {
+            reader: ByteReader::new(File::open(&info.path)?),
+            info,
+        })
     }
 }

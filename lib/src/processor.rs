@@ -8,8 +8,8 @@ use crate::directive::{Directive, ENDSTREAM, STREAM};
 use crate::error::Error;
 use crate::obj::{Obj, ObjId};
 use crate::obj_handle::ObjHandle;
-use crate::sections::Sections;
-use crate::source_file::{Position, SourceFileInfo};
+use crate::sections::XRefSections;
+use crate::source_file::{Position, SourceFile, SourceFileInfo};
 use crate::version::Version;
 use std::collections::HashMap;
 use std::fs;
@@ -26,9 +26,9 @@ use state::State;
 #[derive(Debug, Copy, Clone)]
 enum Pass {
     /// Measures offsets and stream lengths without writing anything.
-    First,
+    Measuring,
     /// Writes the output, using the stream lengths measured in the first pass.
-    Second,
+    Writing,
 }
 
 /// Expands a template into a PDF file.
@@ -39,14 +39,12 @@ pub struct Processor {
     aliases: HashMap<Alias, ObjId>,
     conditionals: Conditionals,
     /// The files being processed, the template first and the innermost include last.
-    frames: Vec<Frame>,
-    /// The template.
-    input: SourceFileInfo,
+    source_files: Vec<SourceFile>,
     /// The variables given to [`Processor::new`], restored at the start of each pass.
     initial_variables: HashMap<String, String>,
     /// The object of the last `{{object}}` tag.
     object: Option<CurrentObject>,
-    sections: Sections,
+    sections: XRefSections,
     output_path: PathBuf,
     variables: HashMap<String, String>,
     output: Output,
@@ -63,23 +61,7 @@ struct CurrentObject {
     /// The output offset where the data of its stream starts.
     stream_offset: Option<usize>,
     /// `{{streamlen}}` tags that wrote nothing, because the length isn't known yet.
-    unwritten_streamlens: usize,
-}
-
-/// A file being processed.
-struct Frame {
-    reader: ByteReader<File>,
-    /// The position in the file.
-    info: SourceFileInfo,
-}
-
-impl Frame {
-    fn open(info: SourceFileInfo) -> io::Result<Self> {
-        Ok(Self {
-            reader: ByteReader::new(File::open(&info.path)?),
-            info,
-        })
-    }
+    pending_streamlens: usize,
 }
 
 /// The output: counted while measuring, written to the file in the writing pass.
@@ -96,9 +78,9 @@ struct Output {
 impl Output {
     fn pass(&self) -> Pass {
         if self.file.is_some() {
-            Pass::Second
+            Pass::Writing
         } else {
-            Pass::First
+            Pass::Measuring
         }
     }
 }
@@ -138,9 +120,9 @@ impl Processor {
         output_path: Q,
         variables: impl IntoIterator<Item = (String, String)>,
     ) -> Result<Self, Error> {
-        let source_file = SourceFileInfo::new(input_path)?;
+        let input_file = SourceFile::open(input_path)?;
         if let Ok(output_path) = output_path.as_ref().canonicalize()
-            && output_path == source_file.path
+            && output_path == input_file.info.path
         {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
@@ -150,11 +132,11 @@ impl Processor {
         }
         let variables: HashMap<String, String> = variables.into_iter().collect();
         Ok(Self {
-            sections: Sections::new(),
+            sections: XRefSections::new(),
             output_path: output_path.as_ref().to_path_buf(),
             output: Output::default(),
             conditionals: Conditionals::default(),
-            frames: vec![],
+            source_files: vec![input_file],
             object: None,
             aliases: HashMap::new(),
             initial_variables: variables.clone(),
@@ -162,14 +144,13 @@ impl Processor {
             state: State::Normal,
             directive_text: vec![],
             directive_position: Position::START,
-            input: source_file,
         })
     }
 
     /// The reader of the file being processed.
     fn reader_mut(&mut self) -> &mut ByteReader<File> {
         &mut self
-            .frames
+            .source_files
             .last_mut()
             .expect("a file is being processed")
             .reader
@@ -190,16 +171,18 @@ impl Processor {
         String::from_utf8_lossy(&self.directive_text).into_owned()
     }
 
-    /// The file being processed and the position in it, the template before processing.
+    /// The file being processed and the position in it.
     fn source_file(&self) -> &SourceFileInfo {
-        self.frames
+        &self
+            .source_files
             .last()
-            .map_or(&self.input, |frame| &frame.info)
+            .expect("a file is being processed")
+            .info
     }
 
     fn source_file_mut(&mut self) -> &mut SourceFileInfo {
         &mut self
-            .frames
+            .source_files
             .last_mut()
             .expect("a file is being processed")
             .info
@@ -321,7 +304,7 @@ impl Processor {
         };
         if let Some(stream_offset) = object.stream_offset.take() {
             let stream_len = (self.output.offset - stream_offset).saturating_sub(eol_size);
-            let unwritten = std::mem::take(&mut object.unwritten_streamlens);
+            let unwritten = std::mem::take(&mut object.pending_streamlens);
             if let Some(obj) = self.sections.current_mut().get_mut(&object.id) {
                 obj.stream_len = Some(stream_len);
             }
@@ -347,19 +330,19 @@ impl Processor {
     }
 
     fn process_include_directive(&mut self, path: &Path) -> Result<(), Error> {
-        let source_file = SourceFileInfo::new(self.source_file().resolve_path(path)?)?;
+        let source_file = SourceFile::open(self.source_file().resolve_path(path)?)?;
         if self
-            .frames
+            .source_files
             .iter()
-            .any(|frame| frame.info.path == source_file.path)
+            .any(|other| other.info.path == source_file.info.path)
         {
             return Err(Error::invalid_directive(self));
         }
-        self.frames.push(Frame::open(source_file)?);
+        self.source_files.push(source_file);
         self.state = State::Normal;
         self.directive_text.clear();
         self.process()?;
-        self.frames.pop();
+        self.source_files.pop();
         Ok(())
     }
 
@@ -367,11 +350,11 @@ impl Processor {
         let path = self.source_file().resolve_path(path)?;
         let mut file = File::open(path)?;
         match self.output.pass() {
-            Pass::First => {
+            Pass::Measuring => {
                 self.output.offset +=
                     usize::try_from(file.metadata()?.len()).map_err(io::Error::other)?;
             }
-            Pass::Second => {
+            Pass::Writing => {
                 io::copy(&mut file, &mut self.output)?;
             }
         }
@@ -422,7 +405,7 @@ impl Processor {
         self.object = Some(CurrentObject {
             id,
             stream_offset: None,
-            unwritten_streamlens: 0,
+            pending_streamlens: 0,
         });
         Ok(())
     }
@@ -476,13 +459,13 @@ impl Processor {
         let stream_len = self.sections.stream_len(id);
         match (stream_len, self.output.pass()) {
             (Some(stream_len), _) => Ok(write!(self.output, "{stream_len}")?),
-            (None, Pass::First) => {
+            (None, Pass::Measuring) => {
                 if let Some(object) = self.object.as_mut() {
-                    object.unwritten_streamlens += 1;
+                    object.pending_streamlens += 1;
                 }
                 Ok(())
             }
-            (None, Pass::Second) => Err(Error::invalid_directive(self)),
+            (None, Pass::Writing) => Err(Error::invalid_directive(self)),
         }
     }
 
@@ -617,14 +600,15 @@ impl Processor {
             file,
             ..Output::default()
         };
-        self.frames = vec![Frame::open(self.input.clone())?];
+        self.source_files.truncate(1);
+        self.source_files[0] = SourceFile::open(&self.source_files[0].info.path)?;
         self.state = State::Normal;
         self.directive_text.clear();
         self.variables = self.initial_variables.clone();
         self.conditionals = Conditionals::default();
         match self.output.pass() {
-            Pass::First => self.sections = Sections::new(),
-            Pass::Second => self.sections.restart(),
+            Pass::Measuring => self.sections = XRefSections::new(),
+            Pass::Writing => self.sections.restart(),
         }
         self.object = None;
         Ok(())
