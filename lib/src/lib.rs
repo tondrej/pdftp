@@ -24,9 +24,9 @@ mod obj;
 mod obj_handle;
 mod parse_error;
 pub mod processor;
-mod sections;
 mod source_file;
 mod version;
+mod xref_sections;
 
 /// A PDF object number.
 type ObjNum = usize;

@@ -24,14 +24,16 @@ impl Display for ObjId {
     }
 }
 
-/// An object declared by `{{object}}`, or only referenced so far.
+/// An object declared by `{{object}}`, freed by `{{freeobject}}`, or only referenced so far.
 #[derive(Debug, Clone)]
 pub struct Obj {
     pub id: ObjId,
-    /// The output offset of its `x y obj`, `None` if it is only referenced.
+    /// The output offset of its `x y obj`, `None` if it is only referenced or freed.
     pub offset: Option<usize>,
     /// The alias it was declared or referenced by, if any.
     pub alias: Option<Alias>,
     /// The length of its stream, once the stream has ended.
     pub stream_len: Option<usize>,
+    /// Whether `{{freeobject}}` freed it in this section.
+    pub free: bool,
 }

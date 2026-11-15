@@ -11,6 +11,8 @@ tool replaces `{{name}}`-style tags in the input with calculated results.
 |----------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
 | `{{def name [value]}}`                       | defines a named variable with an optional value.                                                                                    |
 | `{{endstream}}`                              | expands to `endstream`, ending the stream data. The line break right before it is not part of the data.                             |
+| `{{freeobject alias}}`                       | marks the object with the given alias free in the current xref section; expands to nothing.                                         |
+| `{{freeobject x y}}`                         | marks object `x y` free in the current xref section; expands to nothing.                                                            |
 | `{{header [version]}}`                       | expands to the header comment required for PDF files. Optional `version` is expected in the format `major`.`minor`. Default is 1.7. |
 | `{{if name [value]}}`/`{{else}}`/`{{endif}}` | conditional processing depending on existence or value of the named variable.                                                       |
 | `{{include path/to/file}}`                   | inserts and processes another template file.                                                                                        |
@@ -92,6 +94,16 @@ belongs in a later section.
 
 An object that is only referenced, never declared, gets a free entry in the xref. If another generation of the same
 object number was declared before, that free entry would delete it, so `{{xref}}` fails with an error instead.
+
+## Freeing objects
+
+`{{freeobject ...}}` deletes an object declared in an earlier xref section: the next `{{xref}}` lists it as free, with
+the generation number increased by one, e.g. `0000000000 00001 f` for object `1 0`. It expands to nothing.
+
+The object must have been declared before; otherwise it fails with an "Object not found" or "Alias not found" error.
+Freeing it in the section that declares it, freeing it again before declaring it again, or declaring it again in the
+section that frees it fails with an "Invalid directive" error. It can be declared again in a later section. References
+to it are still written as they are.
 
 ## Incremental updates
 

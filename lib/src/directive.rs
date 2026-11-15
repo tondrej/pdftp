@@ -17,6 +17,8 @@ pub enum Directive {
     EndIf,
     /// `{{endstream}}`
     EndStream,
+    /// `{{freeobject alias}}` or `{{freeobject x y}}`
+    FreeObject { handle: ObjHandle },
     /// `{{header [version]}}`
     Header { version: Version },
     /// `{{if name [value]}}`
@@ -56,6 +58,7 @@ pub const DEF: &str = "def";
 pub const ELSE: &str = "else";
 pub const ENDIF: &str = "endif";
 pub const ENDSTREAM: &str = "endstream";
+pub const FREEOBJECT: &str = "freeobject";
 pub const HEADER: &str = "header";
 pub const IF: &str = "if";
 pub const INCLUDE: &str = "include";
@@ -128,6 +131,9 @@ impl FromStr for Directive {
             [ELSE] => Self::Else,
             [ENDIF] => Self::EndIf,
             [ENDSTREAM] => Self::EndStream,
+            [FREEOBJECT, words @ ..] => Self::FreeObject {
+                handle: ObjHandle::from_words(words)?,
+            },
             [HEADER] => Self::Header {
                 version: Version::default(),
             },
@@ -266,6 +272,18 @@ mod tests {
             }
         ));
         assert!(matches!(
+            parse("freeobject 3 1"),
+            Directive::FreeObject {
+                handle: ObjHandle::Id(ObjId {
+                    obj_num: 3,
+                    gen_num: 1
+                })
+            }
+        ));
+        assert!(
+            matches!(parse("freeobject a"), Directive::FreeObject { handle: ObjHandle::Alias(a) } if a.as_str() == "a")
+        );
+        assert!(matches!(
             parse("startxrefobj a"),
             Directive::StartXRefObj {
                 handle: ObjHandle::Alias(_)
@@ -298,6 +316,8 @@ mod tests {
             "ref",
             "ref 1 x",
             "startxrefobj",
+            "freeobject",
+            "freeobject 0 0",
             "streamlen 1",
         ] {
             assert!(s.parse::<Directive>().is_err(), "{s:?}");

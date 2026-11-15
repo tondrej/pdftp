@@ -3,8 +3,8 @@
 use crate::obj::ObjId;
 use crate::obj_handle::ObjHandle;
 use crate::processor::Processor;
-use crate::sections::XrefError;
 use crate::source_file::SourceFileInfo;
+use crate::xref_sections::XrefError;
 use thiserror::Error;
 
 /// An error while processing a template.

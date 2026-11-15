@@ -146,7 +146,7 @@ impl XRefSections {
         }
         let undeclared = objects
             .iter()
-            .filter(|obj| obj.offset.is_none())
+            .filter(|obj| obj.offset.is_none() && !obj.free)
             .find_map(|obj| {
                 self.all()
                     .find(|other| {
@@ -171,6 +171,7 @@ impl XRefSections {
                     offset: Some(0),
                     alias: None,
                     stream_len: None,
+                    free: false,
                 },
             );
         }
@@ -195,6 +196,7 @@ mod tests {
             offset,
             alias: alias.map(|alias| alias.parse().unwrap()),
             stream_len: None,
+            free: false,
         }
     }
 

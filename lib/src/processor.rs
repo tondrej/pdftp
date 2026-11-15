@@ -8,9 +8,9 @@ use crate::directive::{Directive, ENDSTREAM, STREAM};
 use crate::error::Error;
 use crate::obj::{Obj, ObjId};
 use crate::obj_handle::ObjHandle;
-use crate::sections::XRefSections;
 use crate::source_file::{Position, SourceFile, SourceFileInfo};
 use crate::version::Version;
+use crate::xref_sections::XRefSections;
 use std::collections::HashMap;
 use std::fs;
 use std::fs::File;
@@ -255,6 +255,7 @@ impl Processor {
             )?;
             for obj in sub_section {
                 let (offset, gen_num, kind) = match obj.offset {
+                    _ if obj.free => (0, obj.id.gen_num.saturating_add(1), 'f'),
                     Some(offset) if obj.id.obj_num == 0 => (offset, obj.id.gen_num, 'f'),
                     Some(offset) => (offset, obj.id.gen_num, 'n'),
                     None => (0, 65535, 'f'),
@@ -312,6 +313,32 @@ impl Processor {
             self.output.offset += stream_len.to_string().len() * unwritten;
         }
         Ok(self.output.write_all(ENDSTREAM.as_bytes())?)
+    }
+
+    /// `{{freeobject}}`: gives an object declared in an earlier section a free entry in this
+    /// one.
+    fn process_freeobject_directive(&mut self, handle: &ObjHandle) -> Result<(), Error> {
+        let id = match handle {
+            ObjHandle::Alias(alias) => self.aliases.get(alias).copied(),
+            ObjHandle::Id(id) => Some(*id),
+        };
+        let Some(obj) = id.and_then(|id| self.sections.find(id)) else {
+            return Err(Error::handle_not_found(self, handle));
+        };
+        if obj.offset.is_none() && !obj.free {
+            return Err(Error::handle_not_found(self, handle));
+        }
+        if obj.free || self.sections.current().contains_key(&obj.id) {
+            return Err(Error::invalid_directive(self));
+        }
+        let obj = Obj {
+            offset: None,
+            stream_len: None,
+            free: true,
+            ..obj.clone()
+        };
+        self.sections.current_mut().insert(obj.id, obj);
+        Ok(())
     }
 
     fn process_header_directive(&mut self, version: &Version) -> Result<(), Error> {
@@ -391,7 +418,7 @@ impl Processor {
             .sections
             .current()
             .get(&id)
-            .is_some_and(|obj| obj.offset.is_some())
+            .is_some_and(|obj| obj.offset.is_some() || obj.free)
         {
             return Err(Error::invalid_directive(self));
         }
@@ -525,6 +552,7 @@ impl Processor {
             _ if !self.conditionals.is_active() => {}
             Directive::Def { name, value } => self.process_def_directive(name, value.as_deref()),
             Directive::EndStream => self.process_endstream_directive()?,
+            Directive::FreeObject { handle } => self.process_freeobject_directive(handle)?,
             Directive::Header { version } => self.process_header_directive(version)?,
             Directive::Include { path } => self.process_include_directive(path)?,
             Directive::IncludeRaw { path } => self.process_includeraw_directive(path)?,
@@ -635,5 +663,6 @@ fn new_obj(id: ObjId, handle: &ObjHandle) -> Obj {
             ObjHandle::Id(_) => None,
         },
         stream_len: None,
+        free: false,
     }
 }

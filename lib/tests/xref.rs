@@ -132,3 +132,64 @@ fn trailer() {
     );
     assert_eq!(run("trailersize_none", "{{trailersize}}", &[]), "1");
 }
+
+#[test]
+fn freeobject() {
+    let template = "{{object a}}A\n{{object 2 3}}B\n{{xref}}\n\
+        {{freeobject a}}{{freeobject 2 3}}{{object c}}C\n{{xref}}\n\
+        {{object a}}D\n{{xref}}";
+    assert_eq!(
+        run("freeobject", template, &[]),
+        "1 0 objA\n2 3 objB\nxref\n0 3\n\
+        0000000000 65535 f \n\
+        0000000000 00000 n \n\
+        0000000009 00003 n \n\
+        3 0 objC\nxref\n1 3\n\
+        0000000000 00001 f \n\
+        0000000000 00004 f \n\
+        0000000087 00000 n \n\
+        1 0 objD\nxref\n1 1\n\
+        0000000165 00000 n "
+    );
+
+    for (name, template, message) in [
+        (
+            "freeobject_undeclared_alias",
+            "{{freeobject a}}",
+            "Alias not found: \"a\"",
+        ),
+        (
+            "freeobject_referenced",
+            "{{ref a}}\n{{xref}}\n{{freeobject a}}",
+            "Alias not found: \"a\"",
+        ),
+        (
+            "freeobject_undeclared_id",
+            "{{freeobject 3 0}}",
+            "Object not found: 3, 0",
+        ),
+        (
+            "freeobject_same_section",
+            "{{object a}}\n{{freeobject a}}",
+            "2:1: Invalid directive: \"freeobject a\"",
+        ),
+        (
+            "freeobject_twice",
+            "{{object a}}\n{{xref}}\n{{freeobject a}}\n{{freeobject a}}",
+            "4:1: Invalid directive: \"freeobject a\"",
+        ),
+        (
+            "freeobject_freed",
+            "{{object a}}\n{{xref}}\n{{freeobject a}}\n{{xref}}\n{{freeobject a}}",
+            "5:1: Invalid directive: \"freeobject a\"",
+        ),
+        (
+            "freeobject_redeclared",
+            "{{object a}}\n{{xref}}\n{{freeobject a}}\n{{object a}}",
+            "4:1: Invalid directive: \"object a\"",
+        ),
+    ] {
+        let error = try_run(name, template, &[]).unwrap_err().to_string();
+        assert!(error.ends_with(message), "{name}: {error}");
+    }
+}
