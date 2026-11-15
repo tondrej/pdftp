@@ -39,6 +39,8 @@ pub struct XRefSections {
     xref_offsets: Vec<usize>,
     // stream lengths of each section, measured in the previous pass
     measured: Vec<HashMap<ObjId, usize>>,
+    /// The free object numbers as listed by the closed sections, the head first.
+    free_list: Vec<ObjNum>,
 }
 
 impl XRefSections {
@@ -66,6 +68,7 @@ impl XRefSections {
         self.closed.clear();
         self.open.clear();
         self.xref_offsets.clear();
+        self.free_list.clear();
     }
 
     /// Every object in every section, including all declarations of a redeclared object.
@@ -130,7 +133,28 @@ impl XRefSections {
             .or_else(|| self.measured.get(self.index())?.get(&id).copied())
     }
 
-    /// The entries of the xref table closing the open section, sorted by object number.
+    /// The free list after the open section: its free entries by object number, followed by
+    /// the part of the previous list after the last object number the open section lists again.
+    pub fn free_list(&self) -> Vec<ObjNum> {
+        let mut free_list = self
+            .open
+            .values()
+            .filter(|obj| obj.is_free())
+            .map(|obj| obj.id.obj_num)
+            .collect::<Vec<_>>();
+        free_list.sort_unstable();
+        let kept = self
+            .free_list
+            .iter()
+            .rposition(|&obj_num| self.open.keys().any(|id| id.obj_num == obj_num))
+            .map_or(0, |index| index + 1);
+        free_list.extend_from_slice(&self.free_list[kept..]);
+        free_list
+    }
+
+    /// The entries of the xref table closing the open section, sorted by object number. Object
+    /// 0, the head of the free list, is listed in the first table and whenever the free list
+    /// changes.
     pub fn xref_entries(&self) -> Result<Vec<Obj>, XrefError> {
         let mut objects = self.current().values().cloned().collect::<Vec<Obj>>();
         objects.sort_by_key(|obj| obj.id);
@@ -163,7 +187,7 @@ impl XRefSections {
                 gen_num2: other.id.gen_num,
             });
         }
-        if self.index() == 0 {
+        if self.index() == 0 || self.free_list() != self.free_list {
             objects.insert(
                 0,
                 Obj {
@@ -180,6 +204,7 @@ impl XRefSections {
 
     /// Closes the open section with the xref table at `xref_offset` and opens the next one.
     pub fn close(&mut self, xref_offset: usize) {
+        self.free_list = self.free_list();
         self.xref_offsets.push(xref_offset);
         self.closed.push(std::mem::take(&mut self.open));
     }
@@ -283,6 +308,33 @@ mod tests {
         assert_eq!(entries(&sections), []);
         insert(&mut sections, obj(3, 0, Some(50), None));
         assert_eq!(entries(&sections), [(3, 0, Some(50))]);
+    }
+
+    #[test]
+    fn free_list() {
+        let mut sections = XRefSections::new();
+        insert(&mut sections, obj(4, 0, None, None));
+        insert(&mut sections, obj(1, 0, None, None));
+        insert(&mut sections, obj(3, 0, None, None));
+        insert(&mut sections, obj(2, 0, Some(10), None));
+        assert_eq!(sections.free_list(), [1, 3, 4]);
+        sections.close(20);
+        // unchanged, so object 0 isn't listed again
+        insert(&mut sections, obj(5, 0, Some(30), None));
+        assert_eq!(sections.free_list(), [1, 3, 4]);
+        assert_eq!(entries(&sections), [(5, 0, Some(30))]);
+        sections.close(40);
+        // the new free entries come first, the old list is kept after the last reused number
+        insert(&mut sections, obj(6, 0, None, None));
+        insert(&mut sections, obj(3, 0, Some(50), None));
+        assert_eq!(sections.free_list(), [6, 4]);
+        assert_eq!(
+            entries(&sections),
+            [(0, 65535, Some(0)), (3, 0, Some(50)), (6, 0, None)]
+        );
+        sections.close(60);
+        sections.restart();
+        assert_eq!(sections.free_list(), Vec::<usize>::new());
     }
 
     #[test]

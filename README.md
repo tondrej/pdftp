@@ -100,6 +100,12 @@ object number was declared before, that free entry would delete it, so `{{xref}}
 `{{freeobject ...}}` deletes an object declared in an earlier xref section: the next `{{xref}}` lists it as free, with
 the generation number increased by one, e.g. `0000000000 00001 f` for object `1 0`. It expands to nothing.
 
+The free entries form one list across all xref tables, with object 0 as its head: each free entry holds the number of
+the next free object, the last one 0. A table puts its own free entries first, by object number, followed by the
+previous list. A table that declares a free object again keeps only the part of the previous list after it, because
+the entry before it can't be changed any more. Object 0 is listed in the first table and in every later one that
+changes the list.
+
 The object must have been declared before; otherwise it fails with an "Object not found" or "Alias not found" error.
 Freeing it in the section that declares it, freeing it again before declaring it again, or declaring it again in the
 section that frees it fails with an "Invalid directive" error. It can be declared again in a later section. References
@@ -108,8 +114,9 @@ to it are still written as they are.
 ## Incremental updates
 
 A template can contain several xref sections, e.g. for incremental updates. Each `{{xref}}` lists only the objects
-declared or first referenced since the previous `{{xref}}`; the first one also lists object 0. `{{trailersize}}` and
-the `/Size` of `{{trailer}}` count all objects so far.
+declared, freed or first referenced since the previous `{{xref}}`, and object 0 when it is the first one or when the
+free list changes (see [Freeing objects](#freeing-objects)). `{{trailersize}}` and the `/Size` of `{{trailer}}` count
+all objects so far.
 
 Every trailer after the first must point to the previous xref table with `/Prev`. `{{trailer}}` adds it; a
 hand-written trailer can use `/Prev {{prevxref}}`. Using `{{prevxref}}` before the second `{{xref}}` fails with an

@@ -37,3 +37,11 @@ pub struct Obj {
     /// Whether `{{freeobject}}` freed it in this section.
     pub free: bool,
 }
+
+impl Obj {
+    /// Whether it gets a free entry in the xref table: freed, or only referenced.
+    #[must_use]
+    pub fn is_free(&self) -> bool {
+        self.free || self.offset.is_none()
+    }
+}

@@ -1,6 +1,5 @@
 //! Expanding a template into a PDF file.
 
-use crate::Eol;
 use crate::alias::Alias;
 use crate::byte_reader::ByteReader;
 use crate::conditional::Conditionals;
@@ -11,11 +10,13 @@ use crate::obj_handle::ObjHandle;
 use crate::source_file::{Position, SourceFile, SourceFileInfo};
 use crate::version::Version;
 use crate::xref_sections::XRefSections;
+use crate::{Eol, ObjNum};
 use std::collections::HashMap;
 use std::fs;
 use std::fs::File;
 use std::io;
 use std::io::{BufWriter, Write};
+use std::iter;
 use std::path::{Path, PathBuf};
 
 mod state;
@@ -243,7 +244,13 @@ impl Processor {
         Ok(())
     }
 
-    fn write_xref_table(&mut self, objects: &[Obj]) -> Result<(), Error> {
+    /// Writes the xref table of `objects`, sorted by object number. Each free entry points to
+    /// the next object number in `free_list`, object 0 to its head and its last one to 0.
+    fn write_xref_table(&mut self, objects: &[Obj], free_list: &[ObjNum]) -> Result<(), Error> {
+        let next_free = iter::once(0)
+            .chain(free_list.iter().copied())
+            .zip(free_list.iter().copied().chain(iter::once(0)))
+            .collect::<HashMap<_, _>>();
         self.output.write_all(b"xref")?;
         let sub_sections = objects.chunk_by(|a, b| b.id.obj_num == a.id.obj_num + 1);
         for sub_section in sub_sections {
@@ -254,11 +261,12 @@ impl Processor {
                 sub_section.len()
             )?;
             for obj in sub_section {
+                let next_free = next_free.get(&obj.id.obj_num).copied().unwrap_or(0);
                 let (offset, gen_num, kind) = match obj.offset {
-                    _ if obj.free => (0, obj.id.gen_num.saturating_add(1), 'f'),
-                    Some(offset) if obj.id.obj_num == 0 => (offset, obj.id.gen_num, 'f'),
+                    _ if obj.free => (next_free, obj.id.gen_num.saturating_add(1), 'f'),
+                    Some(_) if obj.id.obj_num == 0 => (next_free, obj.id.gen_num, 'f'),
                     Some(offset) => (offset, obj.id.gen_num, 'n'),
-                    None => (0, 65535, 'f'),
+                    None => (next_free, 65535, 'f'),
                 };
                 write!(self.output, "\n{offset:010} {gen_num:05} {kind} ")?;
             }
@@ -536,8 +544,9 @@ impl Processor {
             .sections
             .xref_entries()
             .map_err(|error| Error::xref(self, error))?;
+        let free_list = self.sections.free_list();
         let offset = self.output.offset;
-        self.write_xref_table(&objects)?;
+        self.write_xref_table(&objects, &free_list)?;
         self.sections.close(offset);
         Ok(())
     }

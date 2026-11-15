@@ -10,7 +10,7 @@ fn undefined_object_xref_entry() {
     assert_eq!(
         run("undefined_object", "{{object a}}{{ref b}}\n{{xref}}", &[]),
         "1 0 obj2 0 R\nxref\n0 3\n\
-        0000000000 65535 f \n\
+        0000000002 65535 f \n\
         0000000000 00000 n \n\
         0000000000 65535 f "
     );
@@ -26,11 +26,12 @@ fn xref_sections() {
         "1 0 objA\nxref\n0 2\n\
         0000000000 65535 f \n\
         0000000000 00000 n \n2\n\
-        2 0 objB\n3 0 R\nxref\n2 2\n\
+        2 0 objB\n3 0 R\nxref\n0 1\n\
+        0000000003 65535 f \n2 2\n\
         0000000060 00000 n \n\
         0000000000 65535 f \n4 9\n\
         1 0 objC\nxref\n1 1\n\
-        0000000128 00000 n \n4 75"
+        0000000152 00000 n \n4 75"
     );
 
     let template = "{{object catalog}}A\n{{xref}}\n{{trailer}}\n\
@@ -144,12 +145,14 @@ fn freeobject() {
         0000000000 65535 f \n\
         0000000000 00000 n \n\
         0000000009 00003 n \n\
-        3 0 objC\nxref\n1 3\n\
-        0000000000 00001 f \n\
+        3 0 objC\nxref\n0 4\n\
+        0000000001 65535 f \n\
+        0000000002 00001 f \n\
         0000000000 00004 f \n\
         0000000087 00000 n \n\
-        1 0 objD\nxref\n1 1\n\
-        0000000165 00000 n "
+        1 0 objD\nxref\n0 2\n\
+        0000000002 65535 f \n\
+        0000000185 00000 n "
     );
 
     for (name, template, message) in [
@@ -192,4 +195,45 @@ fn freeobject() {
         let error = try_run(name, template, &[]).unwrap_err().to_string();
         assert!(error.ends_with(message), "{name}: {error}");
     }
+}
+
+#[test]
+fn free_list() {
+    let template = "{{ref a}}{{object b}}{{ref c}}{{ref d}}\n{{xref}}\n%\n\
+        {{object e}}\n{{xref}}\n%\n\
+        {{freeobject b}}{{freeobject e}}{{ref f}}\n{{xref}}\n%";
+    let output = run("free_list", template, &[]);
+    let tables = output
+        .split("xref\n")
+        .skip(1)
+        .map(|table| {
+            table
+                .lines()
+                .take_while(|line| *line != "%")
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        tables,
+        [
+            vec![
+                "0 5",
+                "0000000001 65535 f ",
+                "0000000003 65535 f ",
+                "0000000005 00000 n ",
+                "0000000004 65535 f ",
+                "0000000000 65535 f ",
+            ],
+            vec!["5 1", "0000000134 00000 n "],
+            vec![
+                "0 1",
+                "0000000002 65535 f ",
+                "2 1",
+                "0000000005 00001 f ",
+                "5 2",
+                "0000000006 00001 f ",
+                "0000000001 65535 f ",
+            ],
+        ]
+    );
 }
