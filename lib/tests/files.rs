@@ -47,6 +47,48 @@ fn output_paths() {
 }
 
 #[test]
+fn existing_temp_files() {
+    let dir = test_dir();
+
+    // a template with the name of the temporary file
+    let output = dir.join("temp_template.pdf");
+    let input = dir.join("temp_template.pdf.tmp");
+    fs::write(&input, "{{object a}}A").unwrap();
+    let mut processor = Processor::new(&input, &output, []).unwrap();
+    processor.execute().unwrap();
+    drop(processor);
+    assert_eq!(fs::read_to_string(&input).unwrap(), "{{object a}}A");
+    assert_eq!(fs::read_to_string(&output).unwrap(), "1 0 objA");
+    assert!(!dir.join("temp_template.pdf.1.tmp").exists());
+
+    // included files with the names of the temporary files
+    let output = dir.join("temp_include.pdf");
+    let input = dir.join("temp_include.in");
+    let include = dir.join("temp_include.pdf.tmp");
+    let include1 = dir.join("temp_include.pdf.1.tmp");
+    fs::write(&include, "a").unwrap();
+    fs::write(&include1, "b").unwrap();
+    for template in [
+        "{{include temp_include.pdf.tmp}}{{include temp_include.pdf.1.tmp}}",
+        "{{var nope}}",
+    ] {
+        fs::write(&input, template).unwrap();
+        let mut processor = Processor::new(&input, &output, []).unwrap();
+        let result = processor.execute();
+        drop(processor);
+        assert_eq!(
+            result.is_ok(),
+            template.starts_with("{{include"),
+            "{template}"
+        );
+        assert_eq!(fs::read_to_string(&include).unwrap(), "a", "{template}");
+        assert_eq!(fs::read_to_string(&include1).unwrap(), "b", "{template}");
+        assert!(!dir.join("temp_include.pdf.2.tmp").exists(), "{template}");
+    }
+    assert_eq!(fs::read_to_string(&output).unwrap(), "ab");
+}
+
+#[test]
 fn include_cycle() {
     let dir = std::env::temp_dir().join(format!("pdftp-test-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();

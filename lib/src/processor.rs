@@ -595,39 +595,43 @@ impl Processor {
 
     /// Runs both passes and writes the output.
     ///
-    /// The output is written to `<output>.tmp` and renamed over the output only when
-    /// everything succeeded, so on an error the existing output is left as it was. Running it
-    /// again on the same template gives the same output.
+    /// The output is written to a new temporary file next to it, `<output>.tmp`, or
+    /// `<output>.1.tmp`, `<output>.2.tmp` and so on if that exists, and renamed over the output
+    /// only when everything succeeded. On an error the existing output is left as it was, and
+    /// no existing file is touched. Running it again on the same template gives the same
+    /// output.
     ///
     /// # Errors
     ///
     /// Any [`Error`] from processing the template, e.g. an invalid directive, a missing included
     /// file or a failure to write the output.
     pub fn execute(&mut self) -> Result<(), Error> {
-        let temp_path = self.output_path.with_added_extension("tmp");
-        let result = self.write_output(&temp_path);
-        if self.output.file.take().is_some() {
-            let _ = fs::remove_file(&temp_path);
+        let mut temp_path = None;
+        let result = self.write_output(&mut temp_path);
+        self.output.file = None;
+        if result.is_err()
+            && let Some(temp_path) = temp_path
+        {
+            let _ = fs::remove_file(temp_path);
         }
         result
     }
 
-    fn write_output(&mut self, temp_path: &Path) -> Result<(), Error> {
+    fn write_output(&mut self, temp_path: &mut Option<PathBuf>) -> Result<(), Error> {
         self.reset(None)?;
         self.process()?;
         if !self.conditionals.is_empty() {
             return Err(Error::eof(self));
         }
 
-        self.reset(Some(BufWriter::new(File::create(temp_path)?)))?;
+        let (path, file) = create_temp_file(&self.output_path)?;
+        let path = temp_path.insert(path);
+        self.reset(Some(BufWriter::new(file)))?;
         self.process()?;
         self.output.flush()?;
 
         self.output.file = None;
-        if let Err(error) = fs::rename(temp_path, &self.output_path) {
-            let _ = fs::remove_file(temp_path);
-            return Err(error.into());
-        }
+        fs::rename(path, &self.output_path)?;
         Ok(())
     }
 
@@ -661,6 +665,25 @@ impl Processor {
     pub fn variables(&self) -> impl Iterator<Item = (&String, &String)> {
         self.variables.iter()
     }
+}
+
+/// Creates a new temporary file for `output_path`: `<output>.tmp`, or the first of
+/// `<output>.1.tmp`, `<output>.2.tmp` and so on that doesn't exist. An existing file, e.g. a
+/// template with such a name, is never opened.
+fn create_temp_file(output_path: &Path) -> io::Result<(PathBuf, File)> {
+    for n in 0usize.. {
+        let extension = match n {
+            0 => "tmp".to_string(),
+            n => format!("{n}.tmp"),
+        };
+        let path = output_path.with_added_extension(extension);
+        match File::create_new(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!("there is always a free temporary file name")
 }
 
 fn new_obj(id: ObjId, handle: &ObjHandle) -> Obj {
